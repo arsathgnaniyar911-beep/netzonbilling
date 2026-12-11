@@ -94,9 +94,9 @@ export function MonthEndReports({
   return (
     <div className="space-y-6">
       {/* Month Selector & Download Bar */}
-      <div className="bg-white border border-[#DCE4EF] rounded-xl p-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-base font-semibold text-[#0B1F3A]">
+      <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-[#0B1F3A] break-words">
             Month-End Business Report — {formatMonthLabel(month)}
           </h2>
           <p className="text-xs text-[#64748B] mt-0.5">
@@ -105,20 +105,20 @@ export function MonthEndReports({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0">
           <input
             type="month"
             value={month}
             onChange={(e) => setMonth(e.target.value || currentMonthISO())}
-            className="px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
           />
           <button
             type="button"
             disabled={downloading}
             onClick={handleDownload}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0B1F3A] hover:bg-[#163A63] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#0B1F3A] hover:bg-[#163A63] disabled:opacity-60 text-white text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4 shrink-0" />
             <span>{downloading ? 'Generating PDF...' : 'Download Monthly PDF'}</span>
           </button>
         </div>
@@ -126,43 +126,43 @@ export function MonthEndReports({
 
       {/* Report Summary Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
           <p className="text-xs text-[#64748B]">Sales</p>
-          <p className="mt-1 text-base font-semibold font-mono-num text-[#0B1F3A]">
+          <p className="mt-1 text-sm sm:text-base font-semibold font-mono-num text-[#0B1F3A] break-words">
             {formatCurrency(summary.invoicedSales, sym)}
           </p>
         </div>
-        <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
           <p className="text-xs text-[#64748B]">Collections</p>
-          <p className="mt-1 text-base font-semibold font-mono-num text-[#16805D]">
+          <p className="mt-1 text-sm sm:text-base font-semibold font-mono-num text-[#16805D] break-words">
             {formatCurrency(summary.cashCollected, sym)}
           </p>
         </div>
-        <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
           <p className="text-xs text-[#64748B]">Month Pending</p>
-          <p className="mt-1 text-base font-semibold font-mono-num text-[#D99722]">
+          <p className="mt-1 text-sm sm:text-base font-semibold font-mono-num text-[#D99722] break-words">
             {formatCurrency(summary.monthPendingReceivables, sym)}
           </p>
         </div>
-        <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
           <p className="text-xs text-[#64748B]">Material Costs</p>
-          <p className="mt-1 text-base font-semibold font-mono-num text-[#172338]">
+          <p className="mt-1 text-sm sm:text-base font-semibold font-mono-num text-[#172338] break-words">
             {formatCurrency(summary.materialCosts, sym)}
           </p>
         </div>
-        <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl p-3.5 sm:p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
           <p className="text-xs text-[#64748B]">All Expenses &amp; Labour</p>
-          <p className="mt-1 text-base font-semibold font-mono-num text-[#172338]">
+          <p className="mt-1 text-sm sm:text-base font-semibold font-mono-num text-[#172338] break-words">
             {formatCurrency(
               summary.totalAllCosts - summary.materialCosts,
               sym
             )}
           </p>
         </div>
-        <div className="bg-[#0B1F3A] border border-[#071629] rounded-xl p-4 text-white shadow-[0_2px_6px_rgba(11,31,58,0.12)]">
+        <div className="bg-[#0B1F3A] border border-[#071629] rounded-xl p-3.5 sm:p-4 text-white shadow-[0_2px_6px_rgba(11,31,58,0.12)] min-w-0">
           <p className="text-xs text-[#CBD8E8]">Net Profit</p>
           <p
-            className={`mt-1 text-base font-semibold font-mono-num ${
+            className={`mt-1 text-sm sm:text-base font-semibold font-mono-num break-words ${
               summary.netProfitAccrual >= 0 ? 'text-white' : 'text-[#FCA5A5]'
             }`}
           >
@@ -173,7 +173,7 @@ export function MonthEndReports({
 
       {/* Job-wise Profitability Preview */}
       <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
-        <div className="px-5 py-3.5 border-b border-[#DCE4EF] flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#DCE4EF] flex items-center justify-between">
           <h3 className="text-sm font-semibold text-[#0B1F3A]">
             Job-Wise Profitability ({monthJobs.length})
           </h3>
@@ -184,7 +184,7 @@ export function MonthEndReports({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[600px] sm:min-w-0 text-sm">
               <thead>
                 <tr className="border-b border-[#DCE4EF] bg-[#F4F7FB] text-xs text-[#64748B]">
                   <th className="text-left font-medium px-4 py-2.5">Date</th>
@@ -236,8 +236,8 @@ export function MonthEndReports({
 
       {/* Two-Column Month Invoices & Expenses */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
-          <div className="px-5 py-3.5 border-b border-[#DCE4EF]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[#DCE4EF]">
             <h3 className="text-sm font-semibold text-[#0B1F3A]">
               Invoices Issued ({monthInvoices.length})
             </h3>
@@ -248,7 +248,7 @@ export function MonthEndReports({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full min-w-[420px] sm:min-w-0 text-xs">
                 <thead>
                   <tr className="border-b border-[#DCE4EF] bg-[#F4F7FB] text-[#64748B]">
                     <th className="text-left px-4 py-2.5 font-medium">Invoice #</th>
@@ -260,14 +260,14 @@ export function MonthEndReports({
                 <tbody className="divide-y divide-[#DCE4EF]/60">
                   {monthInvoices.map((inv) => (
                     <tr key={inv.id}>
-                      <td className="px-4 py-2.5 font-mono-num text-[#0B1F3A] font-medium">
+                      <td className="px-4 py-2.5 font-mono-num text-[#0B1F3A] font-medium whitespace-nowrap">
                         {inv.invoiceNumber}
                       </td>
                       <td className="px-4 py-2.5 text-[#172338]">{inv.customerName}</td>
-                      <td className="px-4 py-2.5 text-right font-mono-num text-[#172338]">
+                      <td className="px-4 py-2.5 text-right font-mono-num text-[#172338] whitespace-nowrap">
                         {formatCurrency(inv.total, sym)}
                       </td>
-                      <td className="px-4 py-2.5 text-right font-mono-num text-[#D99722]">
+                      <td className="px-4 py-2.5 text-right font-mono-num text-[#D99722] whitespace-nowrap">
                         {formatCurrency(inv.balanceDue, sym)}
                       </td>
                     </tr>
@@ -278,8 +278,8 @@ export function MonthEndReports({
           )}
         </div>
 
-        <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
-          <div className="px-5 py-3.5 border-b border-[#DCE4EF]">
+        <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)] min-w-0">
+          <div className="px-4 sm:px-5 py-3.5 border-b border-[#DCE4EF]">
             <h3 className="text-sm font-semibold text-[#0B1F3A]">
               Operating Expenses ({monthExpenses.length})
             </h3>
@@ -290,7 +290,7 @@ export function MonthEndReports({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="w-full min-w-[440px] sm:min-w-0 text-xs">
                 <thead>
                   <tr className="border-b border-[#DCE4EF] bg-[#F4F7FB] text-[#64748B]">
                     <th className="text-left px-4 py-2.5 font-medium">Date</th>

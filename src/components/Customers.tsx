@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Search, Plus, Pencil, History, Trash2, X } from 'lucide-react';
 import type {
   BusinessSettings,
@@ -40,6 +40,7 @@ export function Customers({
   const [editing, setEditing] = useState<Customer | null>(null);
   const [historyCustomer, setHistoryCustomer] = useState<Customer | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -109,10 +110,12 @@ export function Customers({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!BLUEPRINT_LIMITS.pincodePattern.test(pincode.trim())) {
       onNotify('Pincode must be a valid 6-digit Indian pincode (e.g. 600001).', 'error');
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       await saveCustomer(uid, {
@@ -128,6 +131,7 @@ export function Customers({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to save customer.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -205,7 +209,7 @@ export function Customers({
         {filteredCustomers.length === 0 ? (
           <div className="p-10 text-center">
             <p className="text-sm font-medium text-[#0B1F3A]">
-              {customers.length === 0 ? 'No customers added yet' : 'No matching customers'}
+              {customers.length === 0 ? 'No customers found' : 'No matching customers'}
             </p>
             <p className="mt-1 text-xs text-[#64748B]">
               Save customer names, phone numbers, addresses, and Tamil Nadu pincodes for quick
@@ -235,10 +239,10 @@ export function Customers({
                 return (
                   <div key={c.id} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-[#0B1F3A]">{c.name}</p>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[#0B1F3A] break-words">{c.name}</p>
                         <p className="text-xs font-mono-num text-[#172338] mt-0.5">{c.phone}</p>
-                        <p className="text-xs text-[#64748B] mt-0.5">
+                        <p className="text-xs text-[#64748B] mt-0.5 break-words">
                           {c.address} · PIN {c.pincode}
                         </p>
                       </div>
@@ -384,8 +388,8 @@ export function Customers({
 
       {/* Add/Edit Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-lg p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#071629]/60">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE4EF]">
               <h2 className="text-lg font-semibold text-[#0B1F3A]">
                 {editing ? 'Edit Customer' : 'Add Customer'}
@@ -500,14 +504,14 @@ export function Customers({
 
       {/* Customer History Modal */}
       {historyCustomer && historyData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-xl">
-            <div className="px-6 py-4 border-b border-[#DCE4EF] flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-lg font-semibold text-[#0B1F3A]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#071629]/60">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-[#DCE4EF] flex items-start justify-between gap-3 sm:gap-4">
+              <div className="min-w-0">
+                <h2 className="text-lg font-semibold text-[#0B1F3A] break-words">
                   {historyCustomer.name}
                 </h2>
-                <p className="text-xs text-[#64748B] mt-0.5">
+                <p className="text-xs text-[#64748B] mt-0.5 break-words">
                   {historyCustomer.phone} · {historyCustomer.address} · PIN{' '}
                   {historyCustomer.pincode}
                 </p>
@@ -515,13 +519,13 @@ export function Customers({
               <button
                 type="button"
                 onClick={() => setHistoryCustomer(null)}
-                className="p-2 text-[#64748B] hover:text-[#0B1F3A] rounded-md cursor-pointer"
+                className="p-2 text-[#64748B] hover:text-[#0B1F3A] rounded-md cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-6">
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="border border-[#DCE4EF] rounded-lg p-3.5 bg-[#F4F7FB]">
                   <p className="text-xs text-[#64748B]">Total Invoiced</p>
@@ -551,7 +555,7 @@ export function Customers({
                   <p className="text-xs text-[#64748B]">No invoices for this customer.</p>
                 ) : (
                   <div className="border border-[#DCE4EF] rounded-lg overflow-x-auto">
-                    <table className="w-full text-xs">
+                    <table className="w-full min-w-[420px] sm:min-w-0 text-xs">
                       <thead>
                         <tr className="bg-[#F4F7FB] border-b border-[#DCE4EF] text-[#64748B]">
                           <th className="text-left px-3 py-2 font-medium">Invoice #</th>

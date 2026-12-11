@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   ArrowLeft,
   ArrowRight,
@@ -37,6 +38,7 @@ import {
   todayISO,
 } from '../utils/format';
 import {
+  createClientDocumentId,
   createNormalInvoice,
   deleteInvoiceAndPayments,
   getInvoiceItems,
@@ -44,8 +46,10 @@ import {
   voidNormalInvoice,
 } from '../services/firestoreService';
 import { downloadInvoicePDF } from '../utils/pdf';
+import { preloadImagesForPrint } from '../utils/invoiceAssets';
 import { useBrandLogos } from '../hooks/useBrandLogos';
 import { ConfirmDialog } from './ConfirmDialog';
+import { InvoiceSheet } from './InvoiceSheet';
 
 interface InvoicesProps {
   uid: string;
@@ -150,6 +154,8 @@ export function Invoices({
   const [notes, setNotes] = useState('');
 
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const draftIdRef = useRef<string>(createClientDocumentId('invoices'));
   const [loadingInvoiceId, setLoadingInvoiceId] = useState<string | null>(null);
 
   // Preview, Void & Delete Confirmation Modals
@@ -164,7 +170,7 @@ export function Invoices({
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const { originalLogoSrc } = useBrandLogos(settings);
+  const { originalLogoSrc, whiteLogoSrc } = useBrandLogos(settings);
   const sym = settings.currencySymbol || '₹';
 
   const editingInvoice = useMemo(
@@ -257,6 +263,7 @@ export function Invoices({
 
   const resetToNewInvoice = (seqOverride?: number) => {
     const nextDate = todayISO();
+    draftIdRef.current = createClientDocumentId('invoices');
     setEditingId(null);
     setNumberEditedManually(false);
     setInvoiceNumber(
@@ -472,8 +479,10 @@ export function Invoices({
 
   const handleSaveInvoice = async (e?: FormEvent) => {
     if (e) e.preventDefault();
+    if (savingRef.current) return;
     if (!validateAllBeforeSave()) return;
 
+    savingRef.current = true;
     setSaving(true);
     try {
       if (editingInvoice) {
@@ -494,6 +503,7 @@ export function Invoices({
         onNotify(`Invoice ${editingInvoice.invoiceNumber} updated successfully.`, 'success');
       } else {
         const res = await createNormalInvoice(uid, {
+          clientDraftId: draftIdRef.current,
           invoiceNumber: invoiceNumber.trim(),
           invoicePrefix: settings.invoicePrefix,
           autoAssignIfDuplicate: !numberEditedManually,
@@ -528,6 +538,7 @@ export function Invoices({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to save invoice.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -569,24 +580,45 @@ export function Invoices({
     }
   };
 
-  const triggerPrintWithLogoReady = () => {
-    if (originalLogoSrc) {
-      const img = new Image();
-      img.onload = () => {
-        setTimeout(() => window.print(), 120);
-      };
-      img.onerror = () => {
-        setTimeout(() => window.print(), 120);
-      };
-      img.src = originalLogoSrc;
-    } else {
-      setTimeout(() => window.print(), 160);
+  const triggerPrintWithAssetsReady = async (
+    targetInvoice?: Invoice,
+    targetItems?: InvoiceItem[]
+  ) => {
+    if (Capacitor.isNativePlatform() && targetInvoice) {
+      await downloadInvoicePDF(targetInvoice, settings, targetItems);
+      return;
+    }
+
+    const assetsToLoad: Array<{ src?: string; label: string }> = [
+      { src: whiteLogoSrc || originalLogoSrc, label: 'Company Logo' },
+    ];
+    if (settings.signatureUrl?.trim()) {
+      assetsToLoad.push({ src: settings.signatureUrl, label: 'Authorized Signature' });
+    }
+    if (settings.showQrOnInvoice && settings.qrCodeUrl?.trim()) {
+      assetsToLoad.push({ src: settings.qrCodeUrl, label: 'Payment QR Code' });
+    }
+
+    try {
+      await preloadImagesForPrint(assetsToLoad);
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      );
+      setTimeout(() => window.print(), 120);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? `${err.message} Print cancelled to avoid an incomplete invoice.`
+          : 'Failed to load invoice images for printing.',
+        'error'
+      );
     }
   };
 
   const handlePrintCurrent = () => {
-    setPreviewData(buildDraftPreview());
-    triggerPrintWithLogoReady();
+    const draft = buildDraftPreview();
+    setPreviewData(draft);
+    void triggerPrintWithAssetsReady(draft.invoice, draft.items);
   };
 
   const handlePrintExisting = async (inv: Invoice) => {
@@ -594,7 +626,7 @@ export function Invoices({
     try {
       const loadedItems = await getInvoiceItems(uid, inv);
       setPreviewData({ invoice: inv, items: loadedItems, isDraft: false });
-      triggerPrintWithLogoReady();
+      await triggerPrintWithAssetsReady(inv, loadedItems);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to prepare print view.', 'error');
     } finally {
@@ -698,8 +730,8 @@ export function Invoices({
           {/* Stepper Navigation + Live Running Total */}
           <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)] space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div>
-                <h2 className="text-base sm:text-lg font-semibold text-[#0B1F3A]">
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-semibold text-[#0B1F3A] break-words">
                   {editingInvoice
                     ? `Invoice ${editingInvoice.invoiceNumber}`
                     : `New Invoice · ${invoiceNumber}`}
@@ -708,7 +740,7 @@ export function Invoices({
                   Follow the 5 simple steps below to create a Normal Invoice (without GST).
                 </p>
               </div>
-              <div className="flex items-center gap-4 bg-[#F4F7FB] border border-[#DCE4EF] rounded-lg px-4 py-2.5">
+              <div className="flex flex-wrap items-center justify-between md:justify-start gap-3 sm:gap-4 bg-[#F4F7FB] border border-[#DCE4EF] rounded-lg px-3.5 sm:px-4 py-2.5 shrink-0">
                 <div>
                   <span className="block text-[11px] text-[#64748B]">Grand Total</span>
                   <span className="text-base font-bold font-mono-num text-[#0B1F3A]">
@@ -726,16 +758,17 @@ export function Invoices({
             </div>
 
             {/* 5 Steps Bar */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {STEPS.map((st) => {
+            <div className="grid grid-cols-1 min-[400px]:grid-cols-2 md:grid-cols-5 gap-2">
+              {STEPS.map((st, idx) => {
                 const isActive = step === st.id;
                 const isCompleted = step > st.id;
+                const spanLastMobile = idx === STEPS.length - 1 ? 'min-[400px]:col-span-2 md:col-span-1' : '';
                 return (
                   <button
                     key={st.id}
                     type="button"
                     onClick={() => setStep(st.id)}
-                    className={`min-h-[52px] text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer flex items-start gap-2.5 ${
+                    className={`min-w-0 min-h-[50px] text-left px-3 py-2 rounded-lg border transition-colors cursor-pointer flex items-start gap-2.5 ${spanLastMobile} ${
                       isActive
                         ? 'bg-[#0B1F3A] text-white border-[#0B1F3A]'
                         : isCompleted
@@ -774,7 +807,7 @@ export function Invoices({
 
           {/* STEP 1: CUSTOMER & INVOICE DETAILS */}
           {step === 1 && (
-            <div className="bg-white border border-[#DCE4EF] rounded-xl p-5 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+            <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DCE4EF]">
                 <div>
                   <h3 className="text-base font-semibold text-[#0B1F3A]">
@@ -784,11 +817,11 @@ export function Invoices({
                     Pick an existing customer or type new customer details below.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto min-w-0">
                   <select
                     value={selectedCustomerId}
                     onChange={(e) => handleSelectSavedCustomer(e.target.value)}
-                    className="min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-[#F4F7FB] focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+                    className="w-full sm:w-auto sm:max-w-xs min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-[#F4F7FB] focus:outline-none focus:ring-2 focus:ring-[#163A63]"
                   >
                     <option value="">-- Pick Saved Customer --</option>
                     {customers.map((c) => (
@@ -801,7 +834,7 @@ export function Invoices({
                     <button
                       type="button"
                       onClick={onGoToCustomers}
-                      className="text-xs font-medium text-[#163A63] hover:text-[#0B1F3A] whitespace-nowrap cursor-pointer"
+                      className="min-h-[36px] self-start sm:self-auto text-xs font-medium text-[#163A63] hover:text-[#0B1F3A] whitespace-nowrap cursor-pointer"
                     >
                       Add Customer
                     </button>
@@ -933,7 +966,7 @@ export function Invoices({
                 <button
                   type="button"
                   onClick={goNextStep}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer"
                 >
                   <span>Next: Add Materials &amp; Sq. Feet</span>
                   <ArrowRight className="w-4 h-4" />
@@ -945,7 +978,7 @@ export function Invoices({
           {/* STEP 2: MATERIALS & SQ. FEET PRODUCT TABLE */}
           {step === 2 && (
             <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
-              <div className="px-5 py-4 border-b border-[#DCE4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F4F7FB]">
+              <div className="px-4 sm:px-5 py-4 border-b border-[#DCE4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F4F7FB]">
                 <div>
                   <h3 className="text-base font-semibold text-[#0B1F3A]">
                     Step 2: Materials &amp; Sq. Feet ({rows.length} item{rows.length === 1 ? '' : 's'})
@@ -957,13 +990,108 @@ export function Invoices({
                 <button
                   type="button"
                   onClick={addMaterialRow}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer shrink-0"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg transition-colors cursor-pointer shrink-0"
                 >
                   <span>+ Add Material</span>
                 </button>
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Mobile Material Cards (< 768px) */}
+              <div className="md:hidden divide-y divide-[#DCE4EF]">
+                {rows.map((row, idx) => {
+                  const sqFeet = parseNonNegative(row.sqFeetInput);
+                  const rate = parseNonNegative(row.rateInput);
+                  const lineTotal = round2(sqFeet * rate);
+                  return (
+                    <div key={idx} className="p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wide text-[#64748B]">
+                          Material Item #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={rows.length <= 1}
+                          onClick={() => removeMaterialRow(idx)}
+                          title="Remove material row"
+                          className="min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#D64545] bg-[#D64545]/10 hover:bg-[#D64545]/20 disabled:opacity-30 disabled:bg-transparent disabled:text-[#64748B] rounded-lg cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-[#172338] mb-1">
+                          Material Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          list="netzone-product-suggestions"
+                          maxLength={200}
+                          value={row.description}
+                          onChange={(e) =>
+                            handleRowChange(idx, 'description', e.target.value)
+                          }
+                          placeholder="e.g. Mosquito Mesh, Aluminium Frame"
+                          className="w-full min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-medium text-[#172338] mb-1">
+                            Sq. Feet *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min="0.01"
+                            step="any"
+                            inputMode="decimal"
+                            onKeyDown={preventInvalidNumberKey}
+                            value={row.sqFeetInput}
+                            onChange={(e) =>
+                              handleRowChange(idx, 'sqFeetInput', e.target.value)
+                            }
+                            placeholder="e.g. 120"
+                            className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num text-right text-[#172338] border border-[#DCE4EF] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#172338] mb-1">
+                            Rate / Sq. Ft. ({sym}) *
+                          </label>
+                          <input
+                            type="number"
+                            required
+                            min="0"
+                            step="any"
+                            inputMode="decimal"
+                            onKeyDown={preventInvalidNumberKey}
+                            value={row.rateInput}
+                            onChange={(e) =>
+                              handleRowChange(idx, 'rateInput', e.target.value)
+                            }
+                            placeholder="e.g. 45"
+                            className="w-full min-h-[42px] px-3 py-2 text-sm font-mono-num text-right text-[#172338] border border-[#DCE4EF] rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between px-3 py-2 bg-[#F4F7FB] rounded-lg text-xs">
+                        <span className="text-[#64748B]">Line Total</span>
+                        <span className="font-mono-num text-sm font-semibold text-[#0B1F3A]">
+                          {formatCurrency(lineTotal, sym)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Tablet & Desktop Table (>= 768px) */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-[#DCE4EF] text-xs text-[#64748B] bg-white">
@@ -1056,30 +1184,30 @@ export function Invoices({
                     })}
                   </tbody>
                 </table>
-
-                <datalist id="netzone-product-suggestions">
-                  <option value="Mosquito Mesh" />
-                  <option value="Pleated Mosquito Mesh" />
-                  <option value="Aluminium Frame" />
-                  <option value="Security Door" />
-                  <option value="Window Accessories" />
-                  <option value="Roller Blinds" />
-                  <option value="Curtain Track & Fittings" />
-                </datalist>
               </div>
 
-              <div className="px-5 py-4 bg-[#F4F7FB] border-t border-[#DCE4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <datalist id="netzone-product-suggestions">
+                <option value="Mosquito Mesh" />
+                <option value="Pleated Mosquito Mesh" />
+                <option value="Aluminium Frame" />
+                <option value="Security Door" />
+                <option value="Window Accessories" />
+                <option value="Roller Blinds" />
+                <option value="Curtain Track & Fittings" />
+              </datalist>
+
+              <div className="px-4 sm:px-5 py-4 bg-[#F4F7FB] border-t border-[#DCE4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-sm text-[#172338]">
                   Materials Subtotal:{' '}
                   <strong className="font-mono-num text-[#0B1F3A] text-base">
                     {formatCurrency(liveTotals.subtotal, sym)}
                   </strong>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setStep(1)}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Back</span>
@@ -1087,7 +1215,7 @@ export function Invoices({
                   <button
                     type="button"
                     onClick={goNextStep}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg cursor-pointer"
                   >
                     <span>Next: Charges &amp; Advance</span>
                     <ArrowRight className="w-4 h-4" />
@@ -1099,7 +1227,7 @@ export function Invoices({
 
           {/* STEP 3: OPTIONAL DISCOUNT, LABOUR, TRANSPORT & ADVANCE PAYMENT */}
           {step === 3 && (
-            <div className="bg-white border border-[#DCE4EF] rounded-xl p-5 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+            <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
               <div className="pb-3 border-b border-[#DCE4EF]">
                 <h3 className="text-base font-semibold text-[#0B1F3A]">
                   Step 3: Optional Charges &amp; Advance Payment
@@ -1229,22 +1357,26 @@ export function Invoices({
               </div>
 
               <div className="pt-3 border-t border-[#DCE4EF] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="text-sm text-[#172338]">
-                  Grand Total:{' '}
-                  <strong className="font-mono-num text-[#0B1F3A] text-base">
-                    {formatCurrency(liveTotals.total, sym)}
-                  </strong>{' '}
-                  <span className="text-[#64748B] mx-2">·</span>
-                  Balance Due:{' '}
-                  <strong className="font-mono-num text-[#D99722] text-base">
-                    {formatCurrency(liveTotals.balanceDue, sym)}
-                  </strong>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#172338]">
+                  <span>
+                    Grand Total:{' '}
+                    <strong className="font-mono-num text-[#0B1F3A] text-base">
+                      {formatCurrency(liveTotals.total, sym)}
+                    </strong>
+                  </span>
+                  <span className="text-[#64748B]">·</span>
+                  <span>
+                    Balance Due:{' '}
+                    <strong className="font-mono-num text-[#D99722] text-base">
+                      {formatCurrency(liveTotals.balanceDue, sym)}
+                    </strong>
+                  </span>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5">
+                <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => setStep(2)}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Back</span>
@@ -1252,7 +1384,7 @@ export function Invoices({
                   <button
                     type="button"
                     onClick={goNextStep}
-                    className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg cursor-pointer"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg cursor-pointer"
                   >
                     <span>Next: Review &amp; Preview</span>
                     <ArrowRight className="w-4 h-4" />
@@ -1264,7 +1396,7 @@ export function Invoices({
 
           {/* STEP 4: REVIEW TOTALS & BALANCE + PREVIEW */}
           {step === 4 && (
-            <div className="bg-white border border-[#DCE4EF] rounded-xl p-5 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+            <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#DCE4EF]">
                 <div>
                   <h3 className="text-base font-semibold text-[#0B1F3A]">
@@ -1277,7 +1409,7 @@ export function Invoices({
                 <button
                   type="button"
                   onClick={handlePreviewCurrent}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-[#0B1F3A] bg-[#E8EFF8] hover:bg-[#DCE4EF] rounded-lg transition-colors cursor-pointer shrink-0"
+                  className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-[#0B1F3A] bg-[#E8EFF8] hover:bg-[#DCE4EF] rounded-lg transition-colors cursor-pointer shrink-0"
                 >
                   <Eye className="w-4 h-4" />
                   <span>Preview A4 Invoice</span>
@@ -1285,7 +1417,7 @@ export function Invoices({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-[#F4F7FB] border border-[#DCE4EF] rounded-xl p-4">
-                <div className="flex items-start gap-3">
+                <div className="flex items-start gap-3 min-w-0">
                   {originalLogoSrc && (
                     <div className="bg-white border border-[#DCE4EF] rounded-lg p-1.5 shrink-0">
                       <img
@@ -1295,25 +1427,25 @@ export function Invoices({
                       />
                     </div>
                   )}
-                  <div>
+                  <div className="min-w-0">
                     <p className="text-[11px] font-semibold uppercase text-[#64748B]">
                       Invoice &amp; Date
                     </p>
-                    <p className="text-sm font-semibold font-mono-num text-[#0B1F3A] mt-1">
+                    <p className="text-sm font-semibold font-mono-num text-[#0B1F3A] mt-1 break-all">
                       {invoiceNumber}
                     </p>
                     <p className="text-xs text-[#64748B] mt-0.5">{formatDisplayDate(date)}</p>
                   </div>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase text-[#64748B]">
                     Customer Details
                   </p>
-                  <p className="text-sm font-semibold text-[#0B1F3A] mt-1">
+                  <p className="text-sm font-semibold text-[#0B1F3A] mt-1 break-words">
                     {customerName || 'Not entered'}
                   </p>
                   <p className="text-xs text-[#172338] mt-0.5">{customerPhone || '-'}</p>
-                  <p className="text-xs text-[#64748B] mt-0.5">
+                  <p className="text-xs text-[#64748B] mt-0.5 break-words">
                     {customerAddress || '-'}
                     {customerPincode ? ` - ${customerPincode}` : ''}
                   </p>
@@ -1321,7 +1453,7 @@ export function Invoices({
               </div>
 
               <div className="border border-[#DCE4EF] rounded-lg overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="w-full min-w-[460px] sm:min-w-0 text-sm">
                   <thead>
                     <tr className="bg-[#0B1F3A] text-white text-xs">
                       <th className="text-left font-medium px-4 py-2.5">Material Name</th>
@@ -1400,11 +1532,11 @@ export function Invoices({
                 </div>
               </div>
 
-              <div className="pt-3 border-t border-[#DCE4EF] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="pt-3 border-t border-[#DCE4EF] flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5">
                 <button
                   type="button"
                   onClick={() => setStep(3)}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Back</span>
@@ -1412,7 +1544,7 @@ export function Invoices({
                 <button
                   type="button"
                   onClick={() => setStep(5)}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-sm font-medium rounded-lg cursor-pointer"
                 >
                   <span>Next: Save &amp; Download PDF</span>
                   <ArrowRight className="w-4 h-4" />
@@ -1423,7 +1555,7 @@ export function Invoices({
 
           {/* STEP 5: SAVE INVOICE & DOWNLOAD PDF */}
           {step === 5 && (
-            <div className="bg-white border border-[#DCE4EF] rounded-xl p-5 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
+            <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 sm:p-6 space-y-5 shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
               <div className="pb-3 border-b border-[#DCE4EF]">
                 <h3 className="text-base font-semibold text-[#0B1F3A]">
                   Step 5: Save Invoice &amp; Download PDF
@@ -1436,8 +1568,8 @@ export function Invoices({
               {editingInvoice && (
                 <div className="flex items-start gap-3 p-4 rounded-xl bg-[#16805D]/10 border border-[#16805D]/30">
                   <CheckCircle2 className="w-5 h-5 text-[#16805D] shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#0B1F3A]">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#0B1F3A] break-words">
                       Invoice {editingInvoice.invoiceNumber} is saved in your records
                     </p>
                     <p className="text-xs text-[#64748B] mt-0.5">
@@ -1448,9 +1580,9 @@ export function Invoices({
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-[#F4F7FB] border border-[#DCE4EF] rounded-xl p-4">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs text-[#64748B]">Customer</p>
-                  <p className="mt-1 text-sm font-semibold text-[#0B1F3A]">
+                  <p className="mt-1 text-sm font-semibold text-[#0B1F3A] break-words">
                     {customerName || '-'}
                   </p>
                 </div>
@@ -1468,7 +1600,7 @@ export function Invoices({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3">
                 <button
                   type="submit"
                   disabled={saving}
@@ -1512,11 +1644,11 @@ export function Invoices({
                 </button>
               </div>
 
-              <div className="pt-3 border-t border-[#DCE4EF] flex flex-wrap items-center justify-between gap-2.5">
+              <div className="pt-3 border-t border-[#DCE4EF] flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5">
                 <button
                   type="button"
                   onClick={() => setStep(4)}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-[#DCE4EF] hover:bg-[#E8EFF8] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Back to Review</span>
@@ -1525,7 +1657,7 @@ export function Invoices({
                 <button
                   type="button"
                   onClick={() => resetToNewInvoice()}
-                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 bg-[#E8EFF8] hover:bg-[#DCE4EF] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#E8EFF8] hover:bg-[#DCE4EF] text-[#0B1F3A] text-sm font-medium rounded-lg cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Create Another Invoice</span>
@@ -1541,8 +1673,8 @@ export function Invoices({
         <div className="no-print space-y-4">
           {/* Search & Filters */}
           <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-            <div className="flex flex-col sm:flex-row flex-wrap gap-3 flex-1">
-              <div className="relative flex-1 min-w-[220px] max-w-sm">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-3 flex-1 min-w-0">
+              <div className="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-sm">
                 <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -1557,16 +1689,16 @@ export function Invoices({
                 type="month"
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+                className="w-full sm:w-auto min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
               />
 
-              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E8EFF8] rounded-lg self-start">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E8EFF8] rounded-lg w-full sm:w-auto self-start">
                 {(['all', 'unpaid', 'partial', 'paid'] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
                     onClick={() => setStatusFilter(st)}
-                    className={`min-h-[36px] px-3 py-1.5 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer ${
+                    className={`min-h-[36px] flex-1 sm:flex-initial px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer ${
                       statusFilter === st
                         ? 'bg-[#0B1F3A] text-white'
                         : 'text-[#172338] hover:bg-white/70'
@@ -1577,13 +1709,13 @@ export function Invoices({
                 ))}
               </div>
 
-              <div className="flex items-center gap-1 p-1 bg-[#F4F7FB] border border-[#DCE4EF] rounded-lg self-start">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#F4F7FB] border border-[#DCE4EF] rounded-lg w-full sm:w-auto self-start">
                 {(['all', 'active', 'voided'] as const).map((rf) => (
                   <button
                     key={rf}
                     type="button"
                     onClick={() => setRecordFilter(rf)}
-                    className={`min-h-[36px] px-2.5 py-1.5 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer ${
+                    className={`min-h-[36px] flex-1 sm:flex-initial px-2.5 py-1.5 text-xs font-medium rounded-md capitalize transition-colors cursor-pointer ${
                       recordFilter === rf
                         ? 'bg-[#163A63] text-white'
                         : 'text-[#64748B] hover:text-[#0B1F3A]'
@@ -1601,7 +1733,7 @@ export function Invoices({
             {filteredInvoices.length === 0 ? (
               <div className="p-10 text-center">
                 <p className="text-sm font-medium text-[#0B1F3A]">
-                  {invoices.length === 0 ? 'No invoices saved yet' : 'No matching invoices'}
+                  {invoices.length === 0 ? 'No invoices found' : 'No matching invoices'}
                 </p>
                 <p className="mt-1 text-xs text-[#64748B]">
                   Create a normal invoice without GST, download single-invoice PDFs, and track
@@ -1630,11 +1762,11 @@ export function Invoices({
                         className={`p-4 space-y-3 ${!active ? 'bg-[#F4F7FB]/80 opacity-80' : ''}`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <p className="font-mono-num text-sm font-semibold text-[#0B1F3A]">
+                          <div className="min-w-0">
+                            <p className="font-mono-num text-sm font-semibold text-[#0B1F3A] break-all">
                               {inv.invoiceNumber}
                             </p>
-                            <p className="text-sm font-medium text-[#172338] mt-0.5">
+                            <p className="text-sm font-medium text-[#172338] mt-0.5 break-words">
                               {inv.customerName}
                             </p>
                             <p className="text-xs text-[#64748B]">
@@ -1642,7 +1774,7 @@ export function Invoices({
                             </p>
                           </div>
                           <span
-                            className={`text-xs font-semibold ${
+                            className={`text-xs font-semibold shrink-0 ${
                               !active
                                 ? 'text-[#D64545]'
                                 : inv.paymentStatus === 'paid'
@@ -1662,20 +1794,20 @@ export function Invoices({
                           </span>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 text-xs bg-[#F4F7FB] rounded-lg p-2.5">
-                          <div>
+                        <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2 text-xs bg-[#F4F7FB] rounded-lg p-2.5">
+                          <div className="min-w-0">
                             <span className="block text-[#64748B]">Total</span>
                             <span className="font-mono-num font-semibold text-[#0B1F3A]">
                               {formatCurrency(inv.total, sym)}
                             </span>
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <span className="block text-[#64748B]">Paid</span>
                             <span className="font-mono-num font-medium text-[#16805D]">
                               {formatCurrency(inv.paidAmount, sym)}
                             </span>
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <span className="block text-[#64748B]">Balance</span>
                             <span className="font-mono-num font-semibold text-[#D99722]">
                               {formatCurrency(inv.balanceDue, sym)}
@@ -1880,11 +2012,11 @@ export function Invoices({
 
       {/* A4 INVOICE PREVIEW & PRINT MODAL */}
       {previewData && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/70 print:static print:p-0 print:bg-white">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-3xl max-h-[92vh] flex flex-col print:border-none print:max-h-none print:w-full shadow-2xl">
-            <div className="no-print px-6 py-3.5 border-b border-[#DCE4EF] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-[#0B1F3A]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#071629]/70 print:static print:p-0 print:bg-white">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-3xl max-h-[94vh] flex flex-col print:border-none print:max-h-none print:w-full shadow-2xl overflow-hidden print:overflow-visible">
+            <div className="no-print px-4 sm:px-6 py-3 sm:py-3.5 border-b border-[#DCE4EF] flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="text-sm font-semibold text-[#0B1F3A] break-words">
                   A4 Invoice Preview · {previewData.invoice.invoiceNumber}
                 </span>
                 {previewData.isDraft && (
@@ -1893,10 +2025,15 @@ export function Invoices({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    void triggerPrintWithAssetsReady(
+                      previewData.invoice,
+                      previewData.items
+                    )
+                  }
                   className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#E8EFF8] hover:bg-[#DCE4EF] text-[#0B1F3A] rounded-md cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
@@ -1933,205 +2070,13 @@ export function Invoices({
             </div>
 
             {/* A4 Printable Sheet */}
-            <div className="print-container p-6 sm:p-8 overflow-y-auto space-y-6 bg-white">
-              {previewData.invoice.status === 'voided' && (
-                <div className="p-3 border border-[#D64545] bg-[#D64545]/10 rounded-lg text-xs font-semibold text-[#D64545] uppercase">
-                  Voided Invoice — Excluded from Active Sales &amp; Reports
-                  {previewData.invoice.voidReason
-                    ? ` · Reason: ${previewData.invoice.voidReason}`
-                    : ''}
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-6 border-b-2 border-[#0B1F3A]">
-                <div className="flex items-start gap-4">
-                  {originalLogoSrc && (
-                    <img
-                      src={originalLogoSrc}
-                      alt={settings.businessName || 'Netzone company logo'}
-                      className="h-14 sm:h-16 w-auto max-w-[155px] object-contain shrink-0"
-                    />
-                  )}
-                  <div>
-                    <h2 className="text-xl font-bold text-[#0B1F3A]">
-                      {settings.businessName}
-                    </h2>
-                    <p className="text-xs text-[#64748B] mt-1 max-w-sm">
-                      {settings.address}
-                    </p>
-                    <p className="text-xs text-[#64748B] mt-0.5">
-                      {[settings.phone ? `Phone: ${settings.phone}` : '', settings.email]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </p>
-                  </div>
-                </div>
-                <div className="sm:text-right shrink-0">
-                  <p className="text-lg font-bold text-[#0B1F3A] tracking-tight">
-                    {previewData.invoice.status === 'voided' ? 'VOIDED INVOICE' : 'INVOICE'}
-                  </p>
-                  <p className="text-sm font-mono-num text-[#163A63] font-medium mt-1">
-                    {previewData.invoice.invoiceNumber}
-                  </p>
-                  <p className="text-xs text-[#64748B] mt-0.5">
-                    Date: {formatDisplayDate(previewData.invoice.date)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                <div className="space-y-2">
-                  <div>
-                    <p className="text-xs font-semibold text-[#64748B]">BILL TO</p>
-                    <p className="text-base font-semibold text-[#0B1F3A] mt-1">
-                      {previewData.invoice.customerName}
-                    </p>
-                    <p className="text-xs text-[#172338] mt-0.5">
-                      Phone: {previewData.invoice.customerPhone}
-                    </p>
-                    <p className="text-xs text-[#64748B] mt-0.5 max-w-sm">
-                      {previewData.invoice.customerAddress}
-                      {previewData.invoice.customerPincode
-                        ? ` - ${previewData.invoice.customerPincode}`
-                        : ''}
-                    </p>
-                  </div>
-
-                  {previewData.invoice.workSiteAddress && (
-                    <div>
-                      <p className="text-[11px] font-semibold text-[#64748B] uppercase">
-                        Work Site Address
-                      </p>
-                      <p className="text-xs text-[#172338] max-w-sm">
-                        {previewData.invoice.workSiteAddress}
-                      </p>
-                    </div>
-                  )}
-                </div>
-
-                <div className="sm:text-right">
-                  <p className="text-xs font-semibold text-[#64748B]">PAYMENT STATUS</p>
-                  <p
-                    className={`text-sm font-semibold mt-1 uppercase ${
-                      previewData.invoice.status === 'voided'
-                        ? 'text-[#D64545]'
-                        : previewData.invoice.paymentStatus === 'paid'
-                        ? 'text-[#16805D]'
-                        : previewData.invoice.paymentStatus === 'partial'
-                        ? 'text-[#D99722]'
-                        : 'text-[#D64545]'
-                    }`}
-                  >
-                    {previewData.invoice.status === 'voided'
-                      ? 'Voided'
-                      : previewData.invoice.paymentStatus === 'paid'
-                      ? 'Paid'
-                      : previewData.invoice.paymentStatus === 'partial'
-                      ? 'Partially Paid'
-                      : 'Unpaid'}
-                  </p>
-                </div>
-              </div>
-
-              <table className="w-full text-sm border-collapse">
-                <thead>
-                  <tr className="bg-[#0B1F3A] text-white text-xs">
-                    <th className="text-left px-3 py-2.5 font-medium">#</th>
-                    <th className="text-left px-3 py-2.5 font-medium">Material Name</th>
-                    <th className="text-right px-3 py-2.5 font-medium">Sq. Feet</th>
-                    <th className="text-right px-3 py-2.5 font-medium">Rate / Sq. Ft.</th>
-                    <th className="text-right px-3 py-2.5 font-medium">Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#DCE4EF] border-b border-[#DCE4EF]">
-                  {previewData.items.map((it, idx) => (
-                    <tr key={idx}>
-                      <td className="px-3 py-2.5 text-[#64748B] font-mono-num">{idx + 1}</td>
-                      <td className="px-3 py-2.5 text-[#172338]">
-                        {it.description}
-                        {it.unit && it.unit !== 'sq ft' && (
-                          <span className="ml-1.5 text-xs text-[#64748B]">({it.unit})</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono-num text-[#172338]">
-                        {it.sqFeet ?? it.quantity ?? 0}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono-num text-[#172338]">
-                        {formatCurrency(it.unitPrice, sym)}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono-num font-medium text-[#0B1F3A]">
-                        {formatCurrency(it.lineTotal, sym)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              <div className="flex justify-end">
-                <div className="w-full max-w-xs space-y-2 text-sm">
-                  <div className="flex justify-between text-[#64748B]">
-                    <span>Subtotal</span>
-                    <span className="font-mono-num text-[#172338]">
-                      {formatCurrency(previewData.invoice.subtotal, sym)}
-                    </span>
-                  </div>
-                  {previewData.invoice.discount > 0 && (
-                    <div className="flex justify-between text-[#64748B]">
-                      <span>Discount</span>
-                      <span className="font-mono-num text-[#172338]">
-                        - {formatCurrency(previewData.invoice.discount, sym)}
-                      </span>
-                    </div>
-                  )}
-                  {(previewData.invoice.labourCharges || 0) > 0 && (
-                    <div className="flex justify-between text-[#64748B]">
-                      <span>Labour / Installation</span>
-                      <span className="font-mono-num text-[#172338]">
-                        + {formatCurrency(previewData.invoice.labourCharges || 0, sym)}
-                      </span>
-                    </div>
-                  )}
-                  {(previewData.invoice.transportCharges || 0) > 0 && (
-                    <div className="flex justify-between text-[#64748B]">
-                      <span>Transport Charges</span>
-                      <span className="font-mono-num text-[#172338]">
-                        + {formatCurrency(previewData.invoice.transportCharges || 0, sym)}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="pt-2 border-t border-[#DCE4EF] flex justify-between font-bold text-base text-[#0B1F3A]">
-                    <span>Grand Total</span>
-                    <span className="font-mono-num">
-                      {formatCurrency(previewData.invoice.total, sym)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between text-[#16805D]">
-                    <span>Paid / Advance</span>
-                    <span className="font-mono-num">
-                      {formatCurrency(previewData.invoice.paidAmount, sym)}
-                    </span>
-                  </div>
-                  <div className="px-2.5 py-1.5 bg-[#E8EFF8] rounded-md flex justify-between font-semibold text-[#0B1F3A]">
-                    <span>Balance Due</span>
-                    <span className="font-mono-num">
-                      {formatCurrency(previewData.invoice.balanceDue, sym)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {previewData.invoice.notes && (
-                <div className="pt-4 border-t border-[#DCE4EF] text-xs text-[#64748B]">
-                  <span className="font-semibold text-[#0B1F3A]">Notes: </span>
-                  {previewData.invoice.notes}
-                </div>
-              )}
-
-              <div className="pt-6 border-t border-[#DCE4EF] flex justify-between text-xs text-[#64748B]">
-                <span>Normal Invoice (Without GST Breakdown)</span>
-                <span>Thank you for your business</span>
-              </div>
+            <div className="overflow-y-auto print:overflow-visible bg-white">
+              <InvoiceSheet
+                invoice={previewData.invoice}
+                items={previewData.items}
+                settings={settings}
+                headerLogoSrc={whiteLogoSrc || originalLogoSrc}
+              />
             </div>
           </div>
         </div>
@@ -2139,8 +2084,8 @@ export function Invoices({
 
       {/* VOID INVOICE CONFIRMATION MODAL */}
       {voidTarget && (
-        <div className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md p-6 shadow-xl">
+        <div className="no-print fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#071629]/60">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE4EF]">
               <h3 className="text-base font-semibold text-[#0B1F3A]">
                 Void Invoice {voidTarget.invoiceNumber}

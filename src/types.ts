@@ -89,6 +89,21 @@ export interface BusinessSettings {
   nextInvoiceSeq: number;
   logoUrl?: string;
   logoWhiteUrl?: string;
+  signatureUrl?: string;
+  signatoryName?: string;
+  signatoryDesignation?: string;
+  showBankDetailsOnInvoice?: boolean;
+  bankAccountHolder?: string;
+  bankName?: string;
+  bankBranchName?: string;
+  bankAccountNumber?: string;
+  bankIfscCode?: string;
+  bankUpiId?: string;
+  showQrOnInvoice?: boolean;
+  qrCodeUrl?: string;
+  qrCodeMode?: 'uploaded' | 'generated' | '';
+  qrUpiId?: string;
+  qrPayeeName?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { Search, Plus, Pencil, Trash2, X } from 'lucide-react';
 import {
   MATERIAL_CATEGORIES,
@@ -53,6 +53,7 @@ export function MaterialCalculator({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<JobCosting | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const [deleteTarget, setDeleteTarget] = useState<JobCosting | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -205,6 +206,7 @@ export function MaterialCalculator({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     if (!jobTitle.trim()) {
       onNotify('Please enter a job title.', 'error');
       return;
@@ -217,6 +219,7 @@ export function MaterialCalculator({
     const cust = customers.find((c) => c.id === customerId);
     const inv = invoices.find((i) => i.id === invoiceId);
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await saveJobCosting(uid, {
@@ -240,6 +243,7 @@ export function MaterialCalculator({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to save job costing.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -262,8 +266,8 @@ export function MaterialCalculator({
     <div className="space-y-5">
       {/* Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row gap-3 flex-1">
-          <div className="relative flex-1 max-w-sm">
+        <div className="flex flex-col sm:flex-row gap-3 flex-1 min-w-0">
+          <div className="relative w-full sm:flex-1 sm:max-w-sm">
             <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -277,7 +281,7 @@ export function MaterialCalculator({
             type="month"
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
           />
         </div>
 
@@ -319,35 +323,35 @@ export function MaterialCalculator({
               {filteredJobs.map((j) => (
                 <div key={j.id} className="p-4 space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="text-sm font-semibold text-[#0B1F3A]">{j.jobTitle}</p>
-                      <p className="text-xs text-[#64748B] mt-0.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#0B1F3A] break-words">{j.jobTitle}</p>
+                      <p className="text-xs text-[#64748B] mt-0.5 break-words">
                         {formatDisplayDate(j.date)}
                         {j.customerName ? ` · ${j.customerName}` : ''}
                       </p>
                     </div>
                     <span
-                      className={`font-mono-num text-sm font-bold whitespace-nowrap ${
+                      className={`font-mono-num text-sm font-bold whitespace-nowrap shrink-0 ${
                         j.estimatedProfit >= 0 ? 'text-[#16805D]' : 'text-[#D64545]'
                       }`}
                     >
                       {formatCurrency(j.estimatedProfit, sym)}
                     </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 bg-[#F4F7FB] rounded-lg p-2.5 text-xs">
-                    <div>
+                  <div className="grid grid-cols-1 min-[360px]:grid-cols-3 gap-2 bg-[#F4F7FB] rounded-lg p-2.5 text-xs">
+                    <div className="min-w-0">
                       <span className="block text-[#64748B]">Quote</span>
                       <span className="font-mono-num font-semibold text-[#172338]">
                         {formatCurrency(j.estimatedSellingPrice, sym)}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block text-[#64748B]">Materials</span>
                       <span className="font-mono-num font-medium text-[#172338]">
                         {formatCurrency(j.totalMaterialCost, sym)}
                       </span>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <span className="block text-[#64748B]">Total Cost</span>
                       <span className="font-mono-num font-semibold text-[#0B1F3A]">
                         {formatCurrency(j.totalJobCost, sym)}
@@ -459,22 +463,22 @@ export function MaterialCalculator({
 
       {/* Calculator Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-xl">
-            <div className="px-6 py-4 border-b border-[#DCE4EF] flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[#0B1F3A]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-[#071629]/60">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-xl overflow-hidden">
+            <div className="px-4 sm:px-6 py-4 border-b border-[#DCE4EF] flex items-center justify-between gap-3">
+              <h2 className="text-base sm:text-lg font-semibold text-[#0B1F3A] truncate">
                 {editing ? 'Edit Job Cost Calculation' : 'Material Cost Calculator'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-2 text-[#64748B] hover:text-[#0B1F3A] rounded-md cursor-pointer"
+                className="p-2 text-[#64748B] hover:text-[#0B1F3A] rounded-md cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5">
+            <form onSubmit={handleSubmit} className="p-4 sm:p-6 overflow-y-auto space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-[#172338] mb-1">
@@ -518,14 +522,14 @@ export function MaterialCalculator({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[#172338] mb-1">
                     Link to Invoice (Optional — auto-fills price)
                   </label>
                   <select
                     value={invoiceId}
                     onChange={(e) => handleInvoiceLink(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white"
+                    className="w-full min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white"
                   >
                     <option value="">-- Not linked to invoice --</option>
                     {invoices.filter(isInvoiceActive).map((inv) => (
@@ -535,14 +539,14 @@ export function MaterialCalculator({
                     ))}
                   </select>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <label className="block text-xs font-medium text-[#172338] mb-1">
                     Customer (Optional)
                   </label>
                   <select
                     value={customerId}
                     onChange={(e) => setCustomerId(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white"
+                    className="w-full min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white"
                   >
                     <option value="">-- Optional --</option>
                     {customers.map((c) => (
@@ -556,14 +560,14 @@ export function MaterialCalculator({
 
               {/* Materials List */}
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                   <span className="text-xs font-medium text-[#172338]">
                     Materials Used (Units × Cost)
                   </span>
                   <button
                     type="button"
                     onClick={addMaterialRow}
-                    className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-[#0B1F3A] bg-[#E8EFF8] hover:bg-[#DCE4EF] rounded-lg cursor-pointer"
+                    className="min-h-[38px] px-3 py-1.5 text-xs font-medium text-[#0B1F3A] bg-[#E8EFF8] hover:bg-[#DCE4EF] rounded-lg cursor-pointer"
                   >
                     + Add Material Line
                   </button>
@@ -573,15 +577,18 @@ export function MaterialCalculator({
                   {materials.map((mat, idx) => (
                     <div
                       key={idx}
-                      className="p-3 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                      className="p-3 grid grid-cols-2 lg:grid-cols-12 gap-2.5 items-end lg:items-center"
                     >
-                      <div className="sm:col-span-3">
+                      <div className="col-span-2 lg:col-span-3">
+                        <label className="block lg:hidden text-[11px] font-medium text-[#64748B] mb-1">
+                          Category
+                        </label>
                         <select
                           value={mat.category}
                           onChange={(e) =>
                             updateMaterial(idx, 'category', e.target.value)
                           }
-                          className="w-full min-h-[38px] px-2.5 py-1.5 text-xs text-[#172338] border border-[#DCE4EF] rounded-md bg-white"
+                          className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 text-xs text-[#172338] border border-[#DCE4EF] rounded-md bg-white"
                         >
                           {MATERIAL_CATEGORIES.map((cat) => (
                             <option key={cat} value={cat}>
@@ -590,7 +597,10 @@ export function MaterialCalculator({
                           ))}
                         </select>
                       </div>
-                      <div className="sm:col-span-3">
+                      <div className="col-span-2 lg:col-span-3">
+                        <label className="block lg:hidden text-[11px] font-medium text-[#64748B] mb-1">
+                          Material Name
+                        </label>
                         <input
                           type="text"
                           required
@@ -601,7 +611,10 @@ export function MaterialCalculator({
                           className="w-full min-h-[38px] px-2.5 py-1.5 text-xs text-[#172338] border border-[#DCE4EF] rounded-md"
                         />
                       </div>
-                      <div className="sm:col-span-1">
+                      <div className="col-span-1 lg:col-span-1">
+                        <label className="block lg:hidden text-[11px] font-medium text-[#64748B] mb-1">
+                          Qty
+                        </label>
                         <input
                           type="number"
                           required
@@ -615,11 +628,14 @@ export function MaterialCalculator({
                           className="w-full min-h-[38px] px-2 py-1.5 text-xs font-mono-num text-right text-[#172338] border border-[#DCE4EF] rounded-md"
                         />
                       </div>
-                      <div className="sm:col-span-1">
+                      <div className="col-span-1 lg:col-span-1">
+                        <label className="block lg:hidden text-[11px] font-medium text-[#64748B] mb-1">
+                          Unit
+                        </label>
                         <select
                           value={mat.unit}
                           onChange={(e) => updateMaterial(idx, 'unit', e.target.value)}
-                          className="w-full min-h-[38px] px-1.5 py-1.5 text-xs text-[#172338] border border-[#DCE4EF] rounded-md bg-white"
+                          className="w-full min-w-0 min-h-[38px] px-1.5 py-1.5 text-xs text-[#172338] border border-[#DCE4EF] rounded-md bg-white"
                         >
                           {MATERIAL_UNITS.map((u) => (
                             <option key={u} value={u}>
@@ -628,7 +644,10 @@ export function MaterialCalculator({
                           ))}
                         </select>
                       </div>
-                      <div className="sm:col-span-2">
+                      <div className="col-span-1 lg:col-span-2">
+                        <label className="block lg:hidden text-[11px] font-medium text-[#64748B] mb-1">
+                          Unit Cost ({sym})
+                        </label>
                         <input
                           type="number"
                           required
@@ -642,15 +661,16 @@ export function MaterialCalculator({
                           className="w-full min-h-[38px] px-2 py-1.5 text-xs font-mono-num text-right text-[#172338] border border-[#DCE4EF] rounded-md"
                         />
                       </div>
-                      <div className="sm:col-span-2 flex items-center justify-between gap-1">
-                        <span className="text-xs font-mono-num font-medium text-[#0B1F3A]">
+                      <div className="col-span-1 lg:col-span-2 flex items-center justify-between gap-1 min-h-[38px]">
+                        <span className="text-xs font-mono-num font-medium text-[#0B1F3A] truncate">
                           {formatCurrency(mat.totalCost, sym)}
                         </span>
                         {materials.length > 1 && (
                           <button
                             type="button"
                             onClick={() => removeMaterialRow(idx)}
-                            className="p-2 text-[#64748B] hover:text-[#D64545] cursor-pointer"
+                            aria-label="Remove material line"
+                            className="p-2 text-[#64748B] hover:text-[#D64545] cursor-pointer shrink-0"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -662,7 +682,7 @@ export function MaterialCalculator({
               </div>
 
               {/* Labour, Transport, Installation */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#172338] mb-1">
                     Labour Cost ({sym})
@@ -732,7 +752,7 @@ export function MaterialCalculator({
               </div>
 
               {/* Live Profitability Summary */}
-              <div className="bg-[#0B1F3A] text-white rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 gap-4">
+              <div className="bg-[#0B1F3A] text-white rounded-xl p-4 grid grid-cols-1 min-[360px]:grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
                 <div>
                   <p className="text-xs text-[#B8CAE0]">Total Materials</p>
                   <p className="mt-1 text-base font-semibold font-mono-num">

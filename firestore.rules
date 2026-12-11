@@ -26,7 +26,7 @@ service cloud.firestore {
     function isAuthorizedEmail() {
       return isSignedIn()
         && request.auth.token.email is string
-        && request.auth.token.email == 'arsathgnaniyar911@gmail.com';
+        && request.auth.token.email.lower() == 'netzonefabrics@gmail.com';
     }
 
     function isOwner(ownerId) {
@@ -52,7 +52,12 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'ownerId', 'businessName', 'address', 'phone', 'email',
         'invoicePrefix', 'currencySymbol', 'currencyCode', 'nextInvoiceSeq',
-        'logoUrl', 'logoWhiteUrl', 'createdAt', 'updatedAt'
+        'logoUrl', 'logoWhiteUrl',
+        'signatureUrl', 'signatoryName', 'signatoryDesignation',
+        'showBankDetailsOnInvoice', 'bankAccountHolder', 'bankName',
+        'bankBranchName', 'bankAccountNumber', 'bankIfscCode', 'bankUpiId',
+        'showQrOnInvoice', 'qrCodeUrl', 'qrCodeMode', 'qrUpiId', 'qrPayeeName',
+        'createdAt', 'updatedAt'
       ])
       && data.ownerId is string && data.ownerId == request.auth.uid && data.ownerId == userId
       && data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 120
@@ -65,6 +70,21 @@ service cloud.firestore {
       && data.nextInvoiceSeq is number && data.nextInvoiceSeq >= 1
       && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 350000))
       && (!('logoWhiteUrl' in data) || (data.logoWhiteUrl is string && data.logoWhiteUrl.size() <= 350000))
+      && (!('signatureUrl' in data) || (data.signatureUrl is string && data.signatureUrl.size() <= 150000))
+      && (!('signatoryName' in data) || (data.signatoryName is string && data.signatoryName.size() <= 100))
+      && (!('signatoryDesignation' in data) || (data.signatoryDesignation is string && data.signatoryDesignation.size() <= 100))
+      && (!('showBankDetailsOnInvoice' in data) || (data.showBankDetailsOnInvoice is bool))
+      && (!('bankAccountHolder' in data) || (data.bankAccountHolder is string && data.bankAccountHolder.size() <= 120))
+      && (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120))
+      && (!('bankBranchName' in data) || (data.bankBranchName is string && data.bankBranchName.size() <= 120))
+      && (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 30))
+      && (!('bankIfscCode' in data) || (data.bankIfscCode is string && data.bankIfscCode.size() <= 20))
+      && (!('bankUpiId' in data) || (data.bankUpiId is string && data.bankUpiId.size() <= 120))
+      && (!('showQrOnInvoice' in data) || (data.showQrOnInvoice is bool))
+      && (!('qrCodeUrl' in data) || (data.qrCodeUrl is string && data.qrCodeUrl.size() <= 150000))
+      && (!('qrCodeMode' in data) || (data.qrCodeMode is string && data.qrCodeMode in ['', 'uploaded', 'generated']))
+      && (!('qrUpiId' in data) || (data.qrUpiId is string && data.qrUpiId.size() <= 120))
+      && (!('qrPayeeName' in data) || (data.qrPayeeName is string && data.qrPayeeName.size() <= 120))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -126,9 +146,13 @@ service cloud.firestore {
       && data.labourCharges is number && data.labourCharges >= 0
       && data.transportCharges is number && data.transportCharges >= 0
       && data.total is number && data.total >= 0
+      && data.total >= (data.subtotal - data.discount + data.labourCharges + data.transportCharges) - 0.02
+      && data.total <= (data.subtotal - data.discount + data.labourCharges + data.transportCharges) + 0.02
       && data.advancePaid is number && data.advancePaid >= 0
-      && data.paidAmount is number && data.paidAmount >= 0
-      && data.balanceDue is number && data.balanceDue >= 0
+      && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.total + 0.02
+      && data.balanceDue is number && data.balanceDue >= 0 && data.balanceDue <= data.total + 0.02
+      && (data.paidAmount + data.balanceDue) >= data.total - 0.02
+      && (data.paidAmount + data.balanceDue) <= data.total + 0.02
       && data.paymentStatus in ['unpaid', 'partial', 'paid']
       && data.status in ['active', 'voided']
       && data.voidReason is string && data.voidReason.size() <= 300
@@ -319,6 +343,19 @@ service cloud.firestore {
           ])
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'logoUrl', 'logoWhiteUrl', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'signatureUrl', 'signatoryName', 'signatoryDesignation', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'signatoryName', 'signatoryDesignation', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'showBankDetailsOnInvoice', 'bankAccountHolder', 'bankName',
+            'bankBranchName', 'bankAccountNumber', 'bankIfscCode', 'bankUpiId', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'showQrOnInvoice', 'qrCodeUrl', 'qrCodeMode', 'qrUpiId', 'qrPayeeName', 'updatedAt'
           ])
         );
       allow delete: if false;

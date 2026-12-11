@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Plus, Search, Trash2, X } from 'lucide-react';
 import {
   PAYMENT_METHODS,
@@ -16,6 +16,7 @@ import {
   todayISO,
 } from '../utils/format';
 import {
+  createClientDocumentId,
   deletePaymentAndRecalculate,
   recordInvoicePayment,
 } from '../services/firestoreService';
@@ -50,6 +51,8 @@ export function Payments({
   const [isAdvance, setIsAdvance] = useState(false);
   const [reference, setReference] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const paymentDraftIdRef = useRef<string>('');
 
   const [deleteTarget, setDeleteTarget] = useState<Payment | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -120,6 +123,7 @@ export function Payments({
   );
 
   const openCollectForInvoice = (inv: Invoice) => {
+    paymentDraftIdRef.current = createClientDocumentId('payments');
     setModalInvoice(inv);
     setSelectedInvoiceId(inv.id);
     setDate(todayISO());
@@ -161,6 +165,7 @@ export function Payments({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     const targetInv = invoices.find((i) => i.id === selectedInvoiceId);
     if (!targetInv) {
       onNotify('Please select a valid invoice.', 'error');
@@ -180,9 +185,11 @@ export function Payments({
     }
 
     const existingForInvoice = payments.filter((p) => p.invoiceId === targetInv.id);
+    savingRef.current = true;
     setSaving(true);
     try {
       await recordInvoicePayment(uid, targetInv, existingForInvoice, {
+        clientPaymentId: paymentDraftIdRef.current || undefined,
         date,
         amount: payAmt,
         method,
@@ -194,6 +201,7 @@ export function Payments({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to record payment.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -257,12 +265,12 @@ export function Payments({
 
       {/* Mode Switch + Search + CTA */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row flex-wrap gap-3 flex-1">
-          <div className="flex items-center gap-1 p-1 bg-[#E8EFF8] rounded-lg self-start">
+        <div className="flex flex-col sm:flex-row flex-wrap gap-3 flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#E8EFF8] rounded-lg w-full sm:w-auto self-start">
             <button
               type="button"
               onClick={() => setViewMode('balances')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+              className={`min-h-[38px] flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 viewMode === 'balances'
                   ? 'bg-[#0B1F3A] text-white'
                   : 'text-[#172338] hover:bg-white/70'
@@ -273,7 +281,7 @@ export function Payments({
             <button
               type="button"
               onClick={() => setViewMode('receipts')}
-              className={`min-h-[38px] px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+              className={`min-h-[38px] flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
                 viewMode === 'receipts'
                   ? 'bg-[#0B1F3A] text-white'
                   : 'text-[#172338] hover:bg-white/70'
@@ -283,7 +291,7 @@ export function Payments({
             </button>
           </div>
 
-          <div className="relative flex-1 min-w-[200px] max-w-sm">
+          <div className="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-sm">
             <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -299,7 +307,7 @@ export function Payments({
               type="month"
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
-              className="min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg"
+              className="w-full sm:w-auto min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg"
             />
           )}
         </div>
@@ -323,7 +331,9 @@ export function Payments({
                 No pending customer balances
               </p>
               <p className="mt-1 text-xs text-[#64748B]">
-                All issued invoices are paid in full.
+                {activeInvoices.length === 0
+                  ? 'No invoices found yet.'
+                  : 'All issued invoices are paid in full.'}
               </p>
             </div>
           ) : (
@@ -333,16 +343,16 @@ export function Payments({
                 {outstandingInvoices.map((inv) => (
                   <div key={inv.id} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-mono-num text-sm font-semibold text-[#0B1F3A]">
+                      <div className="min-w-0">
+                        <p className="font-mono-num text-sm font-semibold text-[#0B1F3A] break-all">
                           {inv.invoiceNumber}
                         </p>
-                        <p className="text-sm font-medium text-[#172338]">{inv.customerName}</p>
+                        <p className="text-sm font-medium text-[#172338] break-words">{inv.customerName}</p>
                         <p className="text-xs text-[#64748B]">
                           {inv.customerPhone} · {formatDisplayDate(inv.date)}
                         </p>
                       </div>
-                      <div className="text-right">
+                      <div className="text-right shrink-0">
                         <span className="block text-[11px] text-[#64748B]">Due</span>
                         <span className="font-mono-num text-sm font-bold text-[#D99722]">
                           {formatCurrency(inv.balanceDue, sym)}
@@ -433,16 +443,16 @@ export function Payments({
               <div className="md:hidden divide-y divide-[#DCE4EF]">
                 {filteredPayments.map((p) => (
                   <div key={p.id} className="p-4 flex items-center justify-between gap-3">
-                    <div>
-                      <p className="font-mono-num text-sm font-semibold text-[#0B1F3A]">
+                    <div className="min-w-0">
+                      <p className="font-mono-num text-sm font-semibold text-[#0B1F3A] break-all">
                         {p.invoiceNumber}
                       </p>
-                      <p className="text-sm text-[#172338]">{p.customerName}</p>
+                      <p className="text-sm text-[#172338] break-words">{p.customerName}</p>
                       <p className="text-xs text-[#64748B]">
                         {formatDisplayDate(p.date)} · {p.method}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       <span className="font-mono-num text-sm font-semibold text-[#16805D]">
                         {formatCurrency(p.amount, sym)}
                       </span>
@@ -514,8 +524,8 @@ export function Payments({
 
       {/* Record Payment Modal */}
       {modalInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#071629]/60">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE4EF]">
               <h2 className="text-lg font-semibold text-[#0B1F3A]">Record Payment</h2>
               <button
@@ -535,7 +545,7 @@ export function Payments({
                 <select
                   value={selectedInvoiceId}
                   onChange={(e) => handleInvoiceSelectChange(e.target.value)}
-                  className="w-full min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white"
+                  className="w-full min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] border border-[#DCE4EF] rounded-lg bg-white"
                 >
                   {outstandingInvoices.map((inv) => (
                     <option key={inv.id} value={inv.id}>

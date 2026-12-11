@@ -59,6 +59,76 @@
           "minLength": 0,
           "maxLength": 350000
         },
+        "signatureUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150000
+        },
+        "signatoryName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "signatoryDesignation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "showBankDetailsOnInvoice": {
+          "type": "boolean"
+        },
+        "bankAccountHolder": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "bankName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "bankBranchName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "bankAccountNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 30
+        },
+        "bankIfscCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "bankUpiId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "showQrOnInvoice": {
+          "type": "boolean"
+        },
+        "qrCodeUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150000
+        },
+        "qrCodeMode": {
+          "type": "string",
+          "enum": ["", "uploaded", "generated"]
+        },
+        "qrUpiId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
+        "qrPayeeName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

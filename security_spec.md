@@ -9,6 +9,7 @@
 4. **Immutable Ownership & Creation Timestamps**: `ownerId` and `createdAt` can never change on update. `createdAt` and `updatedAt` must equal `request.time`.
 5. **Bounded Arrays & Strict Schemas**: `items` on `Invoice` and `materials` on `JobCosting` are bounded to 1–30 elements and validated structurally. No ghost/shadow fields are allowed (`hasAll` + `hasOnly`).
 6. **Financial Non-Negativity & Consistency**: Monetary amounts (`subtotal`, `total`, `amount`, `totalJobCost`) cannot be negative; `balanceDue == total - paidAmount` (within valid non-negative bounds); `pincode` must match `^[0-9]{6}$`.
+7. **Authorized Workspace Assets**: Business logo, authorized signature, bank details, and payment QR settings in `/settings/{userId}` (and all protected workspace collections) can only be read or modified by the verified authorized administrator email (`netzonefabrics@gmail.com`) matching `request.auth.uid == userId`, with strict string length limits and action-scoped update allowlists.
 
 ## 2. "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Unauthenticated Read**: `GET /customers/cust1` without `request.auth`.

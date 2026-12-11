@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -18,6 +18,7 @@ import {
 import type { User } from 'firebase/auth';
 import type { AppTab, BusinessSettings } from '../types';
 import { useBrandLogos } from '../hooks/useBrandLogos';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface LayoutProps {
   activeTab: AppTab;
@@ -59,13 +60,30 @@ export function Layout({
 
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) || NAV_ITEMS[0];
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [mobileOpen]);
+
   const handleNavClick = (tab: AppTab) => {
     onSelectTab(tab);
     setMobileOpen(false);
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] flex">
+    <div className="min-h-screen w-full bg-[#F4F7FB] flex overflow-x-clip">
       {/* Desktop Navy Sidebar */}
       <aside
         className={`no-print hidden lg:flex flex-col bg-[#0B1F3A] text-white border-r border-[#071629] shrink-0 transition-[width] duration-150 ${
@@ -184,12 +202,18 @@ export function Layout({
 
       {/* Mobile Drawer Overlay */}
       {mobileOpen && (
-        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
+        <div
+          id="mobile-nav-drawer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation menu"
+          className="no-print fixed inset-0 z-50 lg:hidden flex"
+        >
           <div
             className="fixed inset-0 bg-[#071629]/70"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative w-72 max-w-[85vw] bg-[#0B1F3A] text-white flex flex-col h-full z-10">
+          <aside className="relative w-72 max-w-[85vw] bg-[#0B1F3A] text-white flex flex-col h-full z-10 shadow-2xl">
             <div className="h-16 px-4 flex items-center justify-between gap-2 border-b border-[#163A63]/70 bg-[#071629]">
               <div className="flex items-center gap-2.5 min-w-0">
                 {whiteLogoSrc ? (
@@ -263,13 +287,15 @@ export function Layout({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract: White bar, Navy accents & primary CTA */}
-        <header className="no-print sticky top-0 z-30 h-14 lg:h-16 bg-white border-b border-[#DCE4EF] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="no-print sticky top-0 z-30 h-14 lg:h-16 bg-white border-b border-[#DCE4EF] px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 -ml-2 rounded-md text-[#0B1F3A] hover:bg-[#E8EFF8] cursor-pointer"
+              aria-expanded={mobileOpen}
+              aria-controls="mobile-nav-drawer"
+              className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 -ml-1.5 rounded-md text-[#0B1F3A] hover:bg-[#E8EFF8] cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -284,15 +310,18 @@ export function Layout({
             </div>
           </div>
 
-          {primaryAction && (
-            <button
-              type="button"
-              onClick={primaryAction.onClick}
-              className="min-h-[40px] px-4 py-2 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {primaryAction.label}
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <PWAInstallButton variant="header" />
+            {primaryAction && (
+              <button
+                type="button"
+                onClick={primaryAction.onClick}
+                className="min-h-[40px] px-3 sm:px-4 py-2 bg-[#0B1F3A] hover:bg-[#163A63] text-white text-xs sm:text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {primaryAction.label}
+              </button>
+            )}
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">

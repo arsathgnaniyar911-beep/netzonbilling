@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type {
@@ -20,18 +23,25 @@ import {
   generateWhiteLogoFromUrl,
   loadLogoForPDF,
 } from './logo';
+import {
+  hasConfiguredBankDetails,
+  loadPdfImageAsset,
+  type PdfRasterAsset,
+} from './invoiceAssets';
 
 // Navy Blue + White Theme Palette for PDFs
 const PRIMARY_NAVY: [number, number, number] = [11, 31, 58]; // #0B1F3A
 const SECONDARY_NAVY: [number, number, number] = [22, 58, 99]; // #163A63
+const INVOICE_SECONDARY_BLUE: [number, number, number] = [22, 75, 133]; // #164B85
+const INVOICE_MID_BLUE: [number, number, number] = [16, 53, 97]; // #103561
+const INVOICE_BODY_TEXT: [number, number, number] = [75, 85, 99]; // #4B5563
+const INVOICE_LIGHT_TEXT: [number, number, number] = [226, 232, 240]; // #E2E8F0
+const INVOICE_GRID_BORDER: [number, number, number] = [203, 213, 225]; // #CBD5E1
+const INVOICE_RULE_GREY: [number, number, number] = [209, 213, 219]; // #D1D5DB
 const MAIN_TEXT: [number, number, number] = [23, 35, 56]; // #172338
 const SECONDARY_TEXT: [number, number, number] = [100, 116, 139]; // #64748B
 const LIGHT_BG: [number, number, number] = [244, 247, 251]; // #F4F7FB
-const LIGHT_BLUE: [number, number, number] = [232, 239, 248]; // #E8EFF8
 const BORDER_COLOR: [number, number, number] = [220, 228, 239]; // #DCE4EF
-const SUCCESS_COLOR: [number, number, number] = [22, 128, 93]; // #16805D
-const WARNING_COLOR: [number, number, number] = [217, 151, 34]; // #D99722
-const ERROR_COLOR: [number, number, number] = [214, 69, 69]; // #D64545
 
 let cachedPoppinsRegular: string | null = null;
 let cachedPoppinsBold: string | null = null;
@@ -92,18 +102,143 @@ function fitProportionalBox(
   };
 }
 
+function formatInvoicePdfMoney(amount: number, symbol: string): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const absFormatted = new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(safe));
+  const prefix = symbol === 'Rs.' ? 'Rs. ' : symbol;
+  return `${safe < 0 ? '-' : ''}${prefix}${absFormatted}`;
+}
+
+function drawCurvedInvoiceHeader(doc: jsPDF, pageWidth: number): void {
+  const d = doc as unknown as {
+    moveTo: (x: number, y: number) => void;
+    lineTo: (x: number, y: number) => void;
+    curveTo: (
+      x1: number,
+      y1: number,
+      x2: number,
+      y2: number,
+      x3: number,
+      y3: number
+    ) => void;
+    close: () => void;
+    fill: () => void;
+  };
+
+  // Scale reference SVG coordinates (800 x 176) to A4 width (210mm x 46.2mm)
+  const sx = (x: number) => (x / 800) * pageWidth;
+  const sy = (y: number) => (y / 176) * 46.2;
+
+  // 1. Primary deep navy-blue curved header body (#0B1F3A)
+  doc.setFillColor(...PRIMARY_NAVY);
+  d.moveTo(sx(0), sy(0));
+  d.lineTo(sx(800), sy(0));
+  d.lineTo(sx(800), sy(124));
+  d.curveTo(sx(650), sy(154), sx(500), sy(148), sx(340), sy(134));
+  d.curveTo(sx(200), sy(122), sx(90), sy(134), sx(0), sy(172));
+  d.close();
+  d.fill();
+
+  // 2. Subtle upper sweeping blue wave accent (#103561)
+  doc.setFillColor(...INVOICE_MID_BLUE);
+  d.moveTo(sx(0), sy(0));
+  d.lineTo(sx(620), sy(0));
+  d.curveTo(sx(450), sy(52), sx(210), sy(42), sx(0), sy(88));
+  d.close();
+  d.fill();
+
+  // 3. Upper secondary blue ribbon highlight (#164B85)
+  doc.setFillColor(...INVOICE_SECONDARY_BLUE);
+  d.moveTo(sx(0), sy(0));
+  d.lineTo(sx(410), sy(0));
+  d.curveTo(sx(285), sy(32), sx(125), sy(26), sx(0), sy(60));
+  d.close();
+  d.fill();
+
+  // 4. Soft lower-right wave accent (#164B85)
+  doc.setFillColor(...INVOICE_SECONDARY_BLUE);
+  d.moveTo(sx(340), sy(134));
+  d.curveTo(sx(500), sy(148), sx(650), sy(154), sx(800), sy(124));
+  d.lineTo(sx(800), sy(98));
+  d.curveTo(sx(645), sy(134), sx(495), sy(136), sx(340), sy(134));
+  d.close();
+  d.fill();
+}
+
+function addCleanContinuationPage(doc: jsPDF, pageWidth: number, pageHeight: number): number {
+  doc.addPage();
+  doc.setFillColor(255, 255, 255);
+  doc.rect(0, 0, pageWidth, pageHeight, 'F');
+  doc.setFillColor(...PRIMARY_NAVY);
+  doc.rect(0, 0, pageWidth, 2.5, 'F');
+  return 16;
+}
+
+async function savePdfDocument(doc: jsPDF, fileName: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) {
+    doc.save(fileName);
+    return;
+  }
+
+  const dataUri = doc.output('datauristring');
+  const base64Data = dataUri.split(',')[1];
+  if (!base64Data) {
+    throw new Error('Unable to encode PDF document for mobile export.');
+  }
+
+  const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const writeResult = await Filesystem.writeFile({
+    path: safeName,
+    data: base64Data,
+    directory: Directory.Cache,
+  });
+
+  await Share.share({
+    title: safeName,
+    url: writeResult.uri,
+    dialogTitle: 'Save, Print, or Share PDF',
+  });
+}
+
 export async function downloadInvoicePDF(
   invoice: Invoice,
   settings: BusinessSettings,
   itemsOverride?: InvoiceItem[]
 ): Promise<void> {
+  // Preload all active image assets BEFORE constructing/saving PDF so partial documents are never generated silently
   const logoSource = settings.logoUrl?.trim() || DEFAULT_BRAND_LOGO_PATH;
-  const logoAsset = await loadLogoForPDF(logoSource);
+  const sigSource = settings.signatureUrl?.trim() || '';
+  const qrSource =
+    settings.showQrOnInvoice && settings.qrCodeUrl?.trim()
+      ? settings.qrCodeUrl.trim()
+      : '';
+
+  const whiteLogoSource =
+    settings.logoWhiteUrl?.trim() || (await generateWhiteLogoFromUrl(logoSource));
+
+  const [whiteLogoAsset, signatureAsset, qrAsset]: [
+    Awaited<ReturnType<typeof loadLogoForPDF>>,
+    PdfRasterAsset | null,
+    PdfRasterAsset | null
+  ] = await Promise.all([
+    loadLogoForPDF(whiteLogoSource),
+    sigSource ? loadPdfImageAsset(sigSource, 'Authorized Signature') : Promise.resolve(null),
+    qrSource ? loadPdfImageAsset(qrSource, 'Payment QR Code') : Promise.resolve(null),
+  ]);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const fontFamily = await ensurePoppinsFont(doc);
   const pageWidth = doc.internal.pageSize.getWidth();
-  const moneyCode = settings.currencyCode === 'INR' ? 'Rs.' : settings.currencyCode;
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const sym =
+    fontFamily === 'Poppins'
+      ? settings.currencySymbol?.trim() || '₹'
+      : settings.currencyCode === 'INR'
+      ? 'Rs.'
+      : settings.currencyCode;
   const lineItems =
     itemsOverride && itemsOverride.length > 0
       ? itemsOverride
@@ -114,20 +249,27 @@ export async function downloadInvoicePDF(
   const transportCharges = Number(invoice.transportCharges) || 0;
   const isVoided = invoice.status === 'voided';
 
-  // Crisp White Invoice Background + Top Navy Accent Bar
+  // Pure White A4 Sheet Background
   doc.setFillColor(255, 255, 255);
-  doc.rect(0, 0, pageWidth, doc.internal.pageSize.getHeight(), 'F');
+  doc.rect(0, 0, pageWidth, pageHeight, 'F');
 
-  doc.setFillColor(...PRIMARY_NAVY);
-  doc.rect(0, 0, pageWidth, 2.8, 'F');
+  // --- 1. CURVED NAVY-BLUE HEADER ---
+  drawCurvedInvoiceHeader(doc, pageWidth);
 
-  // Top-Left Company Logo (Proportional, Uncropped)
-  const logoSize = fitProportionalBox(logoAsset.width, logoAsset.height, 36, 18);
+  // Left: Existing Uploaded Netzone Logo (White on Navy, Proportional & Uncropped) + "NETZONE INVOICE"
+  const logoSize = fitProportionalBox(
+    whiteLogoAsset.width,
+    whiteLogoAsset.height,
+    30,
+    14.5
+  );
   const logoX = 14;
-  const logoY = 8.5;
+  const headerCenterY = 18;
+  const logoY = headerCenterY - logoSize.height / 2;
+
   doc.addImage(
-    logoAsset.dataUrl,
-    logoAsset.format,
+    whiteLogoAsset.dataUrl,
+    whiteLogoAsset.format,
     logoX,
     logoY,
     logoSize.width,
@@ -136,277 +278,506 @@ export async function downloadInvoicePDF(
     'FAST'
   );
 
-  // Header Business Name & Contact Info beside Logo
-  const bizX = logoX + logoSize.width + 5;
-  const rightMetaReserved = 52;
-  const bizTextMaxW = Math.max(52, pageWidth - bizX - rightMetaReserved - 14);
+  const titleX = logoX + logoSize.width + 4.5;
+  doc.setTextColor(255, 255, 255);
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(15.5);
+  doc.text('NETZONE INVOICE', titleX, headerCenterY + 2);
 
+  // Top-Right: Prominent Invoice Number
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`NO: ${invoice.invoiceNumber}`, pageWidth - 14, headerCenterY + 1.5, {
+    align: 'right',
+  });
+
+  // --- 2. CUSTOMER (BILL TO) & BUSINESS (FROM) TWO-COLUMN DETAILS ---
+  let y = 52;
+
+  if (isVoided) {
+    doc.setFillColor(...LIGHT_BG);
+    doc.setDrawColor(...PRIMARY_NAVY);
+    doc.rect(14, y - 3.5, pageWidth - 28, 7.5, 'FD');
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...PRIMARY_NAVY);
+    doc.text(
+      'VOIDED INVOICE — EXCLUDED FROM ACTIVE SALES & REPORTS',
+      17,
+      y + 1.3
+    );
+    y += 10;
+  }
+
+  const leftColX = 14;
+  const rightColX = pageWidth - 14;
+  const colMaxW = 84;
+
+  // Left side: Bill To
+  let ly = y;
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...PRIMARY_NAVY);
+  doc.text('Bill To:', leftColX, ly);
+  ly += 5.5;
+
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...PRIMARY_NAVY);
+  const custNameLines = doc.splitTextToSize(invoice.customerName, colMaxW);
+  doc.text(custNameLines, leftColX, ly);
+  ly += custNameLines.length * 4.7 + 0.5;
+
+  doc.setFont(fontFamily, 'normal');
+  doc.setFontSize(9.2);
+  doc.setTextColor(...INVOICE_BODY_TEXT);
+  if (invoice.customerPhone?.trim()) {
+    doc.text(invoice.customerPhone.trim(), leftColX, ly);
+    ly += 4.6;
+  }
+
+  const fullAddress = invoice.customerPincode?.trim()
+    ? `${invoice.customerAddress} - ${invoice.customerPincode.trim()}`
+    : invoice.customerAddress;
+  if (fullAddress?.trim()) {
+    const addrLines = doc.splitTextToSize(fullAddress.trim(), colMaxW);
+    doc.text(addrLines, leftColX, ly);
+    ly += addrLines.length * 4.5;
+  }
+
+  if (invoice.workSiteAddress?.trim()) {
+    ly += 1;
+    const siteLines = doc.splitTextToSize(
+      `Work Site: ${invoice.workSiteAddress.trim()}`,
+      colMaxW
+    );
+    doc.setFontSize(8.8);
+    doc.text(siteLines, leftColX, ly);
+    ly += siteLines.length * 4.3;
+  }
+
+  // Right side: From (Netzone Business Contact Details from Settings)
   const displayBusinessName =
     !settings.businessName?.trim() ||
     settings.businessName.trim() === 'Netzone Mesh & Interiors'
       ? 'Netzone'
       : settings.businessName.trim();
 
-  doc.setTextColor(...PRIMARY_NAVY);
+  let ry = y;
   doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(14);
-  const bizNameLines = doc.splitTextToSize(displayBusinessName, bizTextMaxW);
-  doc.text(bizNameLines, bizX, 13);
+  doc.setFontSize(10);
+  doc.setTextColor(...PRIMARY_NAVY);
+  doc.text('From:', rightColX, ry, { align: 'right' });
+  ry += 5.5;
 
-  const afterNameY = 13 + bizNameLines.length * 5.2;
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...PRIMARY_NAVY);
+  const bizNameLines = doc.splitTextToSize(displayBusinessName, colMaxW);
+  doc.text(bizNameLines, rightColX, ry, { align: 'right' });
+  ry += bizNameLines.length * 4.7 + 0.5;
+
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(...SECONDARY_TEXT);
-  const addrLinesHeader = settings.address
-    ? doc.splitTextToSize(settings.address, bizTextMaxW)
-    : [];
-  if (addrLinesHeader.length > 0) {
-    doc.text(addrLinesHeader, bizX, afterNameY);
+  doc.setFontSize(9.2);
+  doc.setTextColor(...INVOICE_BODY_TEXT);
+  if (settings.phone?.trim()) {
+    doc.text(settings.phone.trim(), rightColX, ry, { align: 'right' });
+    ry += 4.6;
   }
-  const contactLine = [
-    settings.phone ? `Ph: ${settings.phone}` : '',
-    settings.email ? settings.email : '',
-  ]
-    .filter(Boolean)
-    .join('  |  ');
-  const afterAddrY = afterNameY + addrLinesHeader.length * 4;
-  if (contactLine) {
-    doc.text(doc.splitTextToSize(contactLine, bizTextMaxW), bizX, afterAddrY);
+  if (settings.email?.trim()) {
+    doc.text(settings.email.trim(), rightColX, ry, { align: 'right' });
+    ry += 4.6;
+  }
+  if (settings.address?.trim()) {
+    const bizAddrLines = doc.splitTextToSize(settings.address.trim(), colMaxW);
+    doc.text(bizAddrLines, rightColX, ry, { align: 'right' });
+    ry += bizAddrLines.length * 4.5;
   }
 
-  // Top-Right Invoice Title, Number & Date
-  doc.setTextColor(...PRIMARY_NAVY);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(15);
-  doc.text(isVoided ? 'VOIDED INVOICE' : 'INVOICE', pageWidth - 14, 13.5, {
-    align: 'right',
-  });
+  // Invoice Date clearly below Bill To / From
+  const dateY = Math.max(ly, ry) + 5;
   doc.setFont(fontFamily, 'bold');
   doc.setFontSize(9.5);
-  doc.setTextColor(...SECONDARY_NAVY);
-  doc.text(invoice.invoiceNumber, pageWidth - 14, 19.5, { align: 'right' });
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(...SECONDARY_TEXT);
-  doc.text(`Date: ${formatDisplayDate(invoice.date)}`, pageWidth - 14, 24.5, {
-    align: 'right',
-  });
-
-  // Navy Divider Bar below Header
-  const headerBottomY = Math.max(
-    logoY + logoSize.height + 4.5,
-    afterAddrY + (contactLine ? 5.5 : 2),
-    31
-  );
-  doc.setFillColor(...PRIMARY_NAVY);
-  doc.rect(14, headerBottomY, pageWidth - 28, 0.7, 'F');
-
-  // Bill To & Invoice Status Section
-  let y = headerBottomY + 8.5;
-  doc.setTextColor(...SECONDARY_TEXT);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(8);
-  doc.text('BILL TO', 14, y);
-  doc.text('PAYMENT STATUS', pageWidth - 14, y, { align: 'right' });
-
-  y += 5.5;
   doc.setTextColor(...PRIMARY_NAVY);
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(11);
-  doc.text(invoice.customerName, 14, y);
-
-  const statusLabel = isVoided
-    ? 'VOIDED'
-    : invoice.paymentStatus === 'paid'
-    ? 'PAID'
-    : invoice.paymentStatus === 'partial'
-    ? 'PARTIALLY PAID'
-    : 'UNPAID';
-  const statusColor = isVoided
-    ? ERROR_COLOR
-    : invoice.paymentStatus === 'paid'
-    ? SUCCESS_COLOR
-    : invoice.paymentStatus === 'partial'
-    ? WARNING_COLOR
-    : ERROR_COLOR;
-  doc.setTextColor(...statusColor);
-  doc.setFontSize(10);
-  doc.text(statusLabel, pageWidth - 14, y, { align: 'right' });
-
-  y += 5;
-  doc.setTextColor(...MAIN_TEXT);
+  doc.text('Date:', leftColX, dateY);
+  const dateLabelW = doc.getTextWidth('Date: ');
   doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(9);
-  doc.text(`Phone: ${invoice.customerPhone}`, 14, y);
-  y += 4.8;
-  const fullAddress = invoice.customerPincode
-    ? `${invoice.customerAddress} - ${invoice.customerPincode}`
-    : invoice.customerAddress;
-  const addrLines = doc.splitTextToSize(fullAddress, 115);
-  doc.text(addrLines, 14, y);
-  y += addrLines.length * 4.8 + 2;
+  doc.setTextColor(...INVOICE_BODY_TEXT);
+  doc.text(formatDisplayDate(invoice.date), leftColX + dateLabelW, dateY);
 
-  if (invoice.workSiteAddress && invoice.workSiteAddress.trim()) {
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(...SECONDARY_TEXT);
-    doc.text('WORK SITE ADDRESS', 14, y + 2);
-    y += 6;
-    doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(...MAIN_TEXT);
-    const siteLines = doc.splitTextToSize(invoice.workSiteAddress.trim(), 130);
-    doc.text(siteLines, 14, y);
-    y += siteLines.length * 4.8 + 2;
-  }
-
-  y += 4;
-
-  // Line Items Table (Normal Invoice - No GST breakdown)
+  // --- 3. MATERIAL TABLE (4 COLUMNS, NAVY HEADER, THIN GREY BORDERS, REPEATING HEAD) ---
   autoTable(doc, {
-    startY: y,
-    head: [['#', 'Material Name', 'Sq. Feet', 'Rate / Sq. Ft.', 'Total']],
-    body: lineItems.map((item, idx) => {
+    startY: dateY + 7,
+    showHead: 'everyPage',
+    rowPageBreak: 'avoid',
+    head: [
+      ['Material Name', 'Sq. Feet', `Rate / Sq. Ft. (${sym})`, `Total (${sym})`],
+    ],
+    body: lineItems.map((item) => {
       const sqFeet = Number(item.sqFeet ?? item.quantity ?? 0);
       const legacyUnitNote =
         item.unit && item.unit !== 'sq ft' ? ` (${item.unit})` : '';
       return [
-        String(idx + 1),
         `${item.description}${legacyUnitNote}`,
         String(sqFeet),
-        formatPDFMoney(item.unitPrice, moneyCode),
-        formatPDFMoney(item.lineTotal, moneyCode),
+        formatInvoicePdfMoney(item.unitPrice, sym),
+        formatInvoicePdfMoney(item.lineTotal, sym),
       ];
     }),
     styles: {
       font: fontFamily,
-      fontSize: 8.8,
-      cellPadding: 3.2,
-      textColor: MAIN_TEXT,
-      lineColor: BORDER_COLOR,
-      lineWidth: 0.2,
+      fontSize: 9,
+      cellPadding: { top: 3.4, right: 3.5, bottom: 3.4, left: 3.5 },
+      textColor: INVOICE_BODY_TEXT,
+      fillColor: [255, 255, 255],
+      lineColor: INVOICE_GRID_BORDER,
+      lineWidth: 0.25,
+      overflow: 'linebreak',
+      valign: 'top',
     },
     headStyles: {
       font: fontFamily,
       fillColor: PRIMARY_NAVY,
       textColor: [255, 255, 255],
       fontStyle: 'bold',
-    },
-    alternateRowStyles: {
-      fillColor: LIGHT_BG,
+      fontSize: 9.2,
+      lineColor: PRIMARY_NAVY,
+      lineWidth: 0.25,
     },
     columnStyles: {
-      0: { cellWidth: 10, halign: 'center' },
-      1: { cellWidth: 'auto' },
-      2: { cellWidth: 24, halign: 'right' },
-      3: { cellWidth: 34, halign: 'right' },
-      4: { cellWidth: 36, halign: 'right' },
+      0: { cellWidth: 'auto', halign: 'left' },
+      1: { cellWidth: 26, halign: 'right' },
+      2: { cellWidth: 36, halign: 'right' },
+      3: {
+        cellWidth: 36,
+        halign: 'right',
+        textColor: PRIMARY_NAVY,
+        fontStyle: 'bold',
+      },
     },
-    margin: { left: 14, right: 14 },
+    didParseCell(data) {
+      if (data.section === 'head') {
+        data.cell.styles.halign = data.column.index === 0 ? 'left' : 'right';
+      }
+    },
+    didDrawPage(data) {
+      if (data.pageNumber > 1) {
+        doc.setFillColor(...PRIMARY_NAVY);
+        doc.rect(0, 0, pageWidth, 2.5, 'F');
+      }
+    },
+    margin: { top: 14, left: 14, right: 14, bottom: 14 },
   });
 
-  // Totals Summary Box
-  let finalY =
-    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 9;
-  const pageHeight = doc.internal.pageSize.getHeight();
-  if (finalY > pageHeight - 65) {
-    doc.addPage();
-    finalY = 20;
-  }
+  // --- 4. RIGHT-ALIGNED NAVY-BLUE TOTALS PANEL ---
+  const tableFinalY =
+    (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY;
 
-  const summaryX = pageWidth - 95;
-  const valueX = pageWidth - 14;
-
-  doc.setFontSize(9.5);
-  doc.setTextColor(...SECONDARY_TEXT);
-  doc.setFont(fontFamily, 'normal');
-  doc.text('Subtotal', summaryX, finalY);
-  doc.setTextColor(...MAIN_TEXT);
-  doc.text(formatPDFMoney(invoice.subtotal, moneyCode), valueX, finalY, { align: 'right' });
-
-  let sy = finalY + 6;
+  const upperTotalRows: Array<{ label: string; value: string }> = [
+    { label: 'Subtotal', value: formatInvoicePdfMoney(invoice.subtotal, sym) },
+  ];
   if (invoice.discount > 0) {
-    doc.setTextColor(...SECONDARY_TEXT);
-    doc.text('Discount', summaryX, sy);
-    doc.setTextColor(...MAIN_TEXT);
-    doc.text(`- ${formatPDFMoney(invoice.discount, moneyCode)}`, valueX, sy, {
-      align: 'right',
+    upperTotalRows.push({
+      label: 'Discount',
+      value: `- ${formatInvoicePdfMoney(invoice.discount, sym)}`,
     });
-    sy += 6;
   }
   if (labourCharges > 0) {
-    doc.setTextColor(...SECONDARY_TEXT);
-    doc.text('Labour / Installation', summaryX, sy);
-    doc.setTextColor(...MAIN_TEXT);
-    doc.text(`+ ${formatPDFMoney(labourCharges, moneyCode)}`, valueX, sy, {
-      align: 'right',
+    upperTotalRows.push({
+      label: 'Labour Charges',
+      value: `+ ${formatInvoicePdfMoney(labourCharges, sym)}`,
     });
-    sy += 6;
   }
   if (transportCharges > 0) {
-    doc.setTextColor(...SECONDARY_TEXT);
-    doc.text('Transport Charges', summaryX, sy);
-    doc.setTextColor(...MAIN_TEXT);
-    doc.text(`+ ${formatPDFMoney(transportCharges, moneyCode)}`, valueX, sy, {
-      align: 'right',
+    upperTotalRows.push({
+      label: 'Transport Charges',
+      value: `+ ${formatInvoicePdfMoney(transportCharges, sym)}`,
     });
-    sy += 6;
   }
 
-  doc.setDrawColor(...BORDER_COLOR);
-  doc.line(summaryX, sy - 2, valueX, sy - 2);
+  const rowStep = 5.6;
+  const upperBlockH = 3.5 + upperTotalRows.length * rowStep + 1.5;
+  const grandBandH = 8.2;
+  const lowerTotalsH = 3.2 + 5.6 + 6.5 + 2.5;
+  const totalsPanelH = upperBlockH + grandBandH + lowerTotalsH;
 
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(...PRIMARY_NAVY);
-  doc.text('Grand Total', summaryX, sy + 2.5);
-  doc.text(formatPDFMoney(invoice.total, moneyCode), valueX, sy + 2.5, { align: 'right' });
+  let totalsY = tableFinalY + 6;
+  if (totalsY + totalsPanelH > pageHeight - 16) {
+    totalsY = addCleanContinuationPage(doc, pageWidth, pageHeight);
+  }
 
-  sy += 9.5;
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...SECONDARY_TEXT);
-  doc.text('Advance / Paid', summaryX, sy);
-  doc.setTextColor(...SUCCESS_COLOR);
-  doc.text(formatPDFMoney(invoice.paidAmount, moneyCode), valueX, sy, { align: 'right' });
+  const panelW = 84;
+  const panelX = pageWidth - 14 - panelW;
+  const panelPadX = 4.5;
 
-  sy += 6.5;
-  doc.setFillColor(...LIGHT_BLUE);
-  doc.rect(summaryX - 3, sy - 4.5, valueX - summaryX + 6, 7.5, 'F');
-  doc.setFont(fontFamily, 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(...PRIMARY_NAVY);
-  doc.text('Balance Due', summaryX, sy + 0.5);
-  doc.text(formatPDFMoney(invoice.balanceDue, moneyCode), valueX, sy + 0.5, { align: 'right' });
+  // Panel container in #0B1F3A
+  doc.setFillColor(...PRIMARY_NAVY);
+  doc.rect(panelX, totalsY, panelW, totalsPanelH, 'F');
 
-  if (invoice.notes || (isVoided && invoice.voidReason)) {
-    const notesY = Math.max(finalY, sy + 13);
-    doc.setFont(fontFamily, 'bold');
-    doc.setFontSize(8.5);
-    doc.setTextColor(...PRIMARY_NAVY);
-    doc.text(isVoided && invoice.voidReason ? 'VOID REASON / NOTES' : 'NOTES', 14, notesY);
+  let ty = totalsY + 5.6;
+  doc.setFontSize(9);
+  for (const row of upperTotalRows) {
     doc.setFont(fontFamily, 'normal');
-    doc.setFontSize(9);
-    doc.setTextColor(...MAIN_TEXT);
-    const noteBody = [
-      isVoided && invoice.voidReason ? `Voided: ${invoice.voidReason}` : '',
-      invoice.notes,
-    ]
-      .filter(Boolean)
-      .join('  |  ');
-    doc.text(doc.splitTextToSize(noteBody, pageWidth - 28), 14, notesY + 5);
+    doc.setTextColor(...INVOICE_LIGHT_TEXT);
+    doc.text(row.label, panelX + panelPadX, ty);
+    doc.setFont(fontFamily, 'bold');
+    doc.setTextColor(255, 255, 255);
+    doc.text(row.value, panelX + panelW - panelPadX, ty, { align: 'right' });
+    ty += rowStep;
   }
 
-  // Footer
-  doc.setDrawColor(...BORDER_COLOR);
-  doc.line(14, pageHeight - 18, pageWidth - 14, pageHeight - 18);
-  doc.setFont(fontFamily, 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(...SECONDARY_TEXT);
-  doc.text('Thank you for your business. (Normal Invoice - Without GST)', 14, pageHeight - 12);
-  doc.text(displayBusinessName, pageWidth - 14, pageHeight - 12, { align: 'right' });
+  // Emphasized Grand Total band in #164B85
+  const grandBandY = totalsY + upperBlockH;
+  doc.setFillColor(...INVOICE_SECONDARY_BLUE);
+  doc.rect(panelX, grandBandY, panelW, grandBandH, 'F');
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('Grand Total', panelX + panelPadX, grandBandY + 5.6);
+  doc.text(
+    formatInvoicePdfMoney(invoice.total, sym),
+    panelX + panelW - panelPadX,
+    grandBandY + 5.6,
+    { align: 'right' }
+  );
 
-  doc.save(`${invoice.invoiceNumber}.pdf`);
+  // Advance Paid & Balance Due inside panel
+  let py = grandBandY + grandBandH + 5.4;
+  doc.setFontSize(9);
+  doc.setFont(fontFamily, 'normal');
+  doc.setTextColor(...INVOICE_LIGHT_TEXT);
+  doc.text('Advance Paid', panelX + panelPadX, py);
+  doc.setFont(fontFamily, 'bold');
+  doc.setTextColor(255, 255, 255);
+  doc.text(
+    formatInvoicePdfMoney(invoice.paidAmount, sym),
+    panelX + panelW - panelPadX,
+    py,
+    { align: 'right' }
+  );
+
+  py += 2.6;
+  doc.setDrawColor(...INVOICE_SECONDARY_BLUE);
+  doc.setLineWidth(0.3);
+  doc.line(panelX + panelPadX, py, panelX + panelW - panelPadX, py);
+
+  py += 5.2;
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text('Balance Due', panelX + panelPadX, py);
+  doc.text(
+    formatInvoicePdfMoney(invoice.balanceDue, sym),
+    panelX + panelW - panelPadX,
+    py,
+    { align: 'right' }
+  );
+
+  // --- 5. NOTES & PAYMENT INFORMATION (LEFT) + QR & AUTHORIZED SIGNATURE (RIGHT) ---
+  const afterTotalsY = totalsY + totalsPanelH + 8;
+
+  const noteBody = [
+    isVoided && invoice.voidReason?.trim()
+      ? `Void Reason: ${invoice.voidReason.trim()}`
+      : '',
+    invoice.notes?.trim() || '',
+  ]
+    .filter(Boolean)
+    .join('  |  ');
+
+  const leftBlockMaxW = 86;
+  let wrappedNotes: string[] = [];
+  let noteSectionH = 0;
+  if (noteBody) {
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.5);
+    wrappedNotes = doc.splitTextToSize(noteBody, leftBlockMaxW);
+    noteSectionH = 5.5 + wrappedNotes.length * 4.3 + 4;
+  }
+
+  const showBankBlock =
+    Boolean(settings.showBankDetailsOnInvoice) && hasConfiguredBankDetails(settings);
+  const bankRows: Array<{ label: string; lines: string[] }> = [];
+  let bankSectionH = 0;
+  if (showBankBlock) {
+    const rawBankRows: Array<{ label: string; value: string }> = [
+      { label: 'Bank Name:', value: (settings.bankName || '').trim() },
+      ...(settings.bankBranchName?.trim()
+        ? [{ label: 'Branch:', value: settings.bankBranchName.trim() }]
+        : []),
+      { label: 'Account Holder:', value: (settings.bankAccountHolder || '').trim() },
+      { label: 'Account Number:', value: (settings.bankAccountNumber || '').trim() },
+      {
+        label: 'IFSC Code:',
+        value: (settings.bankIfscCode || '').trim().toUpperCase(),
+      },
+      ...(settings.bankUpiId?.trim()
+        ? [{ label: 'UPI ID:', value: settings.bankUpiId.trim() }]
+        : []),
+    ];
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.3);
+    bankSectionH = 6;
+    for (const r of rawBankRows) {
+      const wrappedVal = doc.splitTextToSize(r.value, leftBlockMaxW - 28);
+      bankRows.push({ label: r.label, lines: wrappedVal });
+      bankSectionH += Math.max(1, wrappedVal.length) * 4.2 + 0.8;
+    }
+  }
+
+  const leftTotalH =
+    noteSectionH + (noteSectionH > 0 && bankSectionH > 0 ? 4 : 0) + bankSectionH;
+
+  const sigName = settings.signatoryName?.trim() || '';
+  const sigRole = settings.signatoryDesignation?.trim() || '';
+  const sigBoxW = 52;
+  const sigBoxH = 21;
+  const sigBlockH = sigBoxH + 5.5 + (sigName ? 4.3 : 0) + (sigRole ? 4 : 0);
+  const qrCardW = 31;
+  const qrCardH = 34;
+  const rightTotalH = Math.max(sigBlockH, qrAsset ? qrCardH : 0);
+
+  const lowerBandH = Math.max(leftTotalH, rightTotalH, 32);
+  const footerReserve = 18;
+
+  let lowerY = afterTotalsY;
+  if (lowerY + lowerBandH + footerReserve > pageHeight - 8) {
+    lowerY = addCleanContinuationPage(doc, pageWidth, pageHeight) + 2;
+  }
+
+  // Left column rendering
+  let curLeftY = lowerY;
+  if (noteBody) {
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(...PRIMARY_NAVY);
+    doc.text('Note:', 14, curLeftY);
+    curLeftY += 4.8;
+
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(...INVOICE_BODY_TEXT);
+    doc.text(wrappedNotes, 14, curLeftY);
+    curLeftY += wrappedNotes.length * 4.3 + 1.5;
+
+    doc.setDrawColor(...INVOICE_RULE_GREY);
+    doc.setLineWidth(0.25);
+    doc.line(14, curLeftY, 14 + leftBlockMaxW, curLeftY);
+    curLeftY += 6;
+  }
+
+  if (showBankBlock) {
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(9.2);
+    doc.setTextColor(...PRIMARY_NAVY);
+    doc.text('Payment Information:', 14, curLeftY);
+    curLeftY += 5.2;
+
+    for (const row of bankRows) {
+      doc.setFont(fontFamily, 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(...PRIMARY_NAVY);
+      doc.text(row.label, 14, curLeftY);
+
+      doc.setFont(fontFamily, 'normal');
+      doc.setTextColor(...INVOICE_BODY_TEXT);
+      doc.text(row.lines, 42, curLeftY);
+      curLeftY += Math.max(1, row.lines.length) * 4.2 + 0.8;
+    }
+  }
+
+  // Right column rendering (Payment QR Code + Authorized Signature Box)
+  const sigBoxX = pageWidth - 14 - sigBoxW;
+  if (qrAsset) {
+    const qrCardX = sigBoxX - qrCardW - 5;
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(...INVOICE_GRID_BORDER);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(qrCardX, lowerY, qrCardW, qrCardH, 1.5, 1.5, 'FD');
+
+    const qrFitted = fitProportionalBox(qrAsset.width, qrAsset.height, 24, 24);
+    const qrImgX = qrCardX + (qrCardW - qrFitted.width) / 2;
+    const qrImgY = lowerY + 2 + (24 - qrFitted.height) / 2;
+    doc.addImage(
+      qrAsset.dataUrl,
+      qrAsset.format,
+      qrImgX,
+      qrImgY,
+      qrFitted.width,
+      qrFitted.height,
+      undefined,
+      'FAST'
+    );
+
+    doc.setFont(fontFamily, 'bold');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...PRIMARY_NAVY);
+    doc.text('Scan to Pay', qrCardX + qrCardW / 2, lowerY + 30.5, {
+      align: 'center',
+    });
+  }
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(...INVOICE_GRID_BORDER);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(sigBoxX, lowerY, sigBoxW, sigBoxH, 1.5, 1.5, 'FD');
+
+  if (signatureAsset) {
+    const fittedSig = fitProportionalBox(
+      signatureAsset.width,
+      signatureAsset.height,
+      sigBoxW - 6,
+      sigBoxH - 4
+    );
+    const sigImgX = sigBoxX + (sigBoxW - fittedSig.width) / 2;
+    const sigImgY = lowerY + (sigBoxH - fittedSig.height) / 2;
+    doc.addImage(
+      signatureAsset.dataUrl,
+      signatureAsset.format,
+      sigImgX,
+      sigImgY,
+      fittedSig.width,
+      fittedSig.height,
+      undefined,
+      'FAST'
+    );
+  }
+
+  const sigCenterX = sigBoxX + sigBoxW / 2;
+  let sigLabelY = lowerY + sigBoxH + 5;
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...PRIMARY_NAVY);
+  doc.text('Authorized Signature', sigCenterX, sigLabelY, { align: 'center' });
+
+  if (sigName) {
+    sigLabelY += 4.3;
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...INVOICE_BODY_TEXT);
+    doc.text(doc.splitTextToSize(sigName, sigBoxW)[0], sigCenterX, sigLabelY, {
+      align: 'center',
+    });
+  }
+  if (sigRole) {
+    sigLabelY += 3.9;
+    doc.setFont(fontFamily, 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...INVOICE_BODY_TEXT);
+    doc.text(doc.splitTextToSize(sigRole, sigBoxW)[0], sigCenterX, sigLabelY, {
+      align: 'center',
+    });
+  }
+
+  // --- 6. MINIMAL "Thank You!" FOOTER ---
+  const thankYouY = Math.max(lowerY + lowerBandH + 10, pageHeight - 16);
+  doc.setFont(fontFamily, 'bold');
+  doc.setFontSize(17.5);
+  doc.setTextColor(...PRIMARY_NAVY);
+  doc.text('Thank You!', pageWidth - 14, thankYouY, { align: 'right' });
+
+  await savePdfDocument(doc, `${invoice.invoiceNumber}.pdf`);
 }
 
 export async function downloadMonthlyReportPDF(
@@ -745,5 +1116,5 @@ export async function downloadMonthlyReportPDF(
     margin: { left: 14, right: 14 },
   });
 
-  doc.save(`Netzone-Report-${month}.pdf`);
+  await savePdfDocument(doc, `Netzone-Report-${month}.pdf`);
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Search, Plus, Pencil, Trash2, X } from 'lucide-react';
 import {
   EXPENSE_CATEGORIES,
@@ -41,6 +41,7 @@ export function Expenses({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -113,11 +114,13 @@ export function Expenses({
 
   const handleSubmit = async (ev: FormEvent) => {
     ev.preventDefault();
+    if (savingRef.current) return;
     const num = Number(amount);
     if (!description.trim() || !Number.isFinite(num) || num <= 0) {
       onNotify('Enter a clear description and a positive expense amount.', 'error');
       return;
     }
+    savingRef.current = true;
     setSaving(true);
     try {
       await saveExpense(uid, {
@@ -133,6 +136,7 @@ export function Expenses({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to save expense.', 'error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -155,15 +159,15 @@ export function Expenses({
     <div className="space-y-5">
       {/* Category Summary Strip */}
       <div className="bg-white border border-[#DCE4EF] rounded-xl p-4 shadow-[0_1px_3px_rgba(11,31,58,0.05)] grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-        <div>
-          <p className="text-xs text-[#64748B]">Total Shown</p>
+        <div className="min-w-0">
+          <p className="text-xs text-[#64748B] truncate">Total Shown</p>
           <p className="mt-1 text-base font-semibold font-mono-num text-[#0B1F3A]">
             {formatCurrency(totalFiltered, sym)}
           </p>
         </div>
         {EXPENSE_CATEGORIES.map((cat) => (
-          <div key={cat}>
-            <p className="text-xs text-[#64748B]">{cat}</p>
+          <div key={cat} className="min-w-0">
+            <p className="text-xs text-[#64748B] truncate">{cat}</p>
             <p className="mt-1 text-sm font-medium font-mono-num text-[#172338]">
               {formatCurrency(categoryTotals[cat] || 0, sym)}
             </p>
@@ -173,8 +177,8 @@ export function Expenses({
 
       {/* Filters & Action */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row flex-wrap gap-3 flex-1">
-          <div className="relative flex-1 min-w-[200px] max-w-sm">
+        <div className="flex flex-col sm:flex-row flex-wrap gap-3 flex-1 min-w-0">
+          <div className="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-sm">
             <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -185,18 +189,18 @@ export function Expenses({
             />
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex gap-2 w-full sm:w-auto">
             <input
               type="month"
               value={monthFilter}
               onChange={(e) => setMonthFilter(e.target.value)}
-              className="min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg"
+              className="flex-1 sm:flex-initial min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg"
             />
             {monthFilter && (
               <button
                 type="button"
                 onClick={() => setMonthFilter('')}
-                className="min-h-[42px] px-3.5 py-2 text-xs font-medium bg-[#E8EFF8] hover:bg-[#DCE4EF] text-[#0B1F3A] rounded-lg cursor-pointer"
+                className="min-h-[42px] px-3.5 py-2 text-xs font-medium bg-[#E8EFF8] hover:bg-[#DCE4EF] text-[#0B1F3A] rounded-lg cursor-pointer shrink-0"
               >
                 All
               </button>
@@ -208,7 +212,7 @@ export function Expenses({
             onChange={(e) =>
               setCategoryFilter(e.target.value as 'all' | ExpenseCategory)
             }
-            className="min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg"
           >
             <option value="all">All Categories</option>
             {EXPENSE_CATEGORIES.map((c) => (
@@ -260,18 +264,18 @@ export function Expenses({
               {filteredExpenses.map((e) => (
                 <div key={e.id} className="p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-xs font-semibold text-[#0B1F3A]">
                         {e.category}
                       </span>
-                      <p className="text-sm font-medium text-[#172338] mt-0.5">
+                      <p className="text-sm font-medium text-[#172338] mt-0.5 break-words">
                         {e.description}
                       </p>
                       <p className="text-xs text-[#64748B] mt-0.5">
                         {formatDisplayDate(e.date)} · {e.paymentMode}
                       </p>
                     </div>
-                    <p className="font-mono-num text-sm font-semibold text-[#0B1F3A] whitespace-nowrap">
+                    <p className="font-mono-num text-sm font-semibold text-[#0B1F3A] whitespace-nowrap shrink-0">
                       {formatCurrency(e.amount, sym)}
                     </p>
                   </div>
@@ -357,8 +361,8 @@ export function Expenses({
 
       {/* Add/Edit Expense Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60">
-          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md p-6 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#071629]/60">
+          <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-xl">
             <div className="flex items-center justify-between pb-3 border-b border-[#DCE4EF]">
               <h2 className="text-lg font-semibold text-[#0B1F3A]">
                 {editing ? 'Edit Expense' : 'Add Expense'}

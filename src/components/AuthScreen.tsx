@@ -6,38 +6,20 @@ import {
   BarChart3,
   Lock,
 } from 'lucide-react';
-import { signInWithGoogle } from '../firebase';
+import {
+  formatFirebaseAuthError,
+  isAuthorizedUser,
+  signInWithGoogle,
+  signOutUser,
+  UNAUTHORIZED_ACCESS_MESSAGE,
+} from '../firebase';
 import { useBrandLogos } from '../hooks/useBrandLogos';
+import { OfflineBanner } from './OfflineBanner';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface AuthScreenProps {
   authError: string | null;
   onClearAuthError?: () => void;
-}
-
-function formatGoogleSignInError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code?: unknown }).code || '')
-      : '';
-
-  switch (code) {
-    case 'auth/popup-closed-by-user':
-      return 'Google Sign-In was closed before completion. Please try again.';
-    case 'auth/cancelled-popup-request':
-      return 'Previous sign-in request was cancelled. Please click Continue with Google again.';
-    case 'auth/popup-blocked':
-      return 'Sign-in pop-up was blocked by your browser. Please allow pop-ups for this site and try again.';
-    case 'auth/network-request-failed':
-      return 'Network error during Google Sign-In. Please check your internet connection and try again.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized in Firebase Authentication yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
-    case 'auth/account-exists-with-different-credential':
-      return 'An account already exists with a different sign-in method. Please use your authorized Google account.';
-    default:
-      return err instanceof Error && err.message
-        ? err.message
-        : 'Google Sign-In failed. Please try again.';
-  }
 }
 
 export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
@@ -51,9 +33,13 @@ export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
     setLocalError(null);
     onClearAuthError?.();
     try {
-      await signInWithGoogle();
+      const signedInUser = await signInWithGoogle();
+      if (signedInUser && !isAuthorizedUser(signedInUser)) {
+        setLocalError(UNAUTHORIZED_ACCESS_MESSAGE);
+        await signOutUser().catch(() => undefined);
+      }
     } catch (err) {
-      setLocalError(formatGoogleSignInError(err));
+      setLocalError(formatFirebaseAuthError(err));
     } finally {
       setSigningIn(false);
     }
@@ -62,9 +48,9 @@ export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
   const displayError = localError || authError;
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] flex flex-col lg:flex-row">
+    <div className="min-h-screen w-full overflow-x-clip bg-[#F4F7FB] flex flex-col lg:flex-row">
       {/* Left Deep Navy Brand Panel */}
-      <div className="lg:w-1/2 bg-[#071629] text-white p-8 sm:p-12 lg:p-16 flex flex-col justify-between">
+      <div className="lg:w-1/2 bg-[#071629] text-white p-5 sm:p-12 lg:p-16 flex flex-col justify-between">
         <div>
           <div className="flex items-center gap-3.5">
             {whiteLogoSrc ? (
@@ -86,11 +72,11 @@ export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
             </div>
           </div>
 
-          <div className="mt-12 lg:mt-20 max-w-lg">
-            <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-tight [text-wrap:balance]">
+          <div className="mt-8 sm:mt-12 lg:mt-20 max-w-lg">
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-white leading-tight [text-wrap:balance]">
               Operations and accounting built for mesh, frames, doors, and blinds.
             </h1>
-            <p className="mt-4 text-[#DCE4EF] text-base leading-relaxed">
+            <p className="mt-3 sm:mt-4 text-[#DCE4EF] text-sm sm:text-base leading-relaxed">
               Track customer records, issue normal invoices without GST complexity, calculate
               job-wise material and installation costs, and reconcile cash collected against
               monthly profit and loss.
@@ -139,8 +125,8 @@ export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
       </div>
 
       {/* Right Authentication Panel */}
-      <div className="lg:w-1/2 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md bg-white border border-[#DCE4EF] rounded-xl p-8 shadow-[0_4px_20px_rgba(11,31,58,0.06)]">
+      <div className="lg:w-1/2 flex items-center justify-center p-4 sm:p-12">
+        <div className="w-full max-w-md bg-white border border-[#DCE4EF] rounded-xl p-5 sm:p-8 shadow-[0_4px_20px_rgba(11,31,58,0.06)]">
           <div className="flex items-center justify-between text-xs font-medium text-[#163A63] mb-3">
             <span className="inline-flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5" />
@@ -153,6 +139,10 @@ export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
           <p className="mt-2 text-sm text-[#64748B] leading-relaxed">
             Sign in with your authorized Google account to open the Netzone dashboard.
           </p>
+
+          <div className="mt-4">
+            <OfflineBanner />
+          </div>
 
           {displayError && (
             <div
@@ -189,6 +179,10 @@ export function AuthScreen({ authError, onClearAuthError }: AuthScreenProps) {
             </svg>
             <span>{signingIn ? 'Signing in...' : 'Continue with Google'}</span>
           </button>
+
+          <div className="mt-3">
+            <PWAInstallButton variant="auth" />
+          </div>
 
           <p className="mt-6 text-xs text-[#64748B] leading-relaxed">
             Protected by Firebase Google Authentication and database security rules. Only

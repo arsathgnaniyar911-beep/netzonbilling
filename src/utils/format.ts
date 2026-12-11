@@ -99,8 +99,27 @@ export function isDateInFilter(
   return true;
 }
 
+export function toMinorUnits(n: number): number {
+  const num = Number(n);
+  if (!Number.isFinite(num) || num === 0) return 0;
+  return Math.sign(num) * Math.round((Math.abs(num) + 1e-9) * 100);
+}
+
+export function fromMinorUnits(minor: number): number {
+  if (!Number.isFinite(minor) || minor === 0) return 0;
+  return Math.round(minor) / 100;
+}
+
 export function round2(n: number): number {
-  return Math.round((Number(n) || 0) * 100) / 100;
+  return fromMinorUnits(toMinorUnits(n));
+}
+
+export function sumMoney(values: number[]): number {
+  let totalMinor = 0;
+  for (const v of values) {
+    totalMinor += toMinorUnits(v);
+  }
+  return fromMinorUnits(totalMinor);
 }
 
 export function sanitizeText(value: string, maxLen: number): string {
@@ -128,10 +147,15 @@ export function calculateInvoiceTotals(
   balanceDue: number;
   paymentStatus: PaymentStatus;
 } {
+  let subtotalMinor = 0;
   const cleanItems = items.map((item, idx) => {
     const rawSqFeet = Number(item.sqFeet ?? item.quantity ?? 0);
-    const sqFeet = Math.max(0.01, round2(rawSqFeet));
-    const unitPrice = Math.max(0, round2(item.unitPrice));
+    const sqFeet = Math.max(0.01, round2(Number.isFinite(rawSqFeet) ? rawSqFeet : 0));
+    const rawUnitPrice = Number(item.unitPrice);
+    const unitPriceMinor = Math.max(0, toMinorUnits(Number.isFinite(rawUnitPrice) ? rawUnitPrice : 0));
+    const unitPrice = fromMinorUnits(unitPriceMinor);
+    const lineTotalMinor = Math.round((toMinorUnits(sqFeet) * unitPriceMinor) / 100);
+    subtotalMinor += lineTotalMinor;
     return {
       id: item.id,
       order: idx,
@@ -139,22 +163,29 @@ export function calculateInvoiceTotals(
       sqFeet,
       unit: sanitizeText(item.unit || 'sq ft', 20) || 'sq ft',
       unitPrice,
-      lineTotal: round2(sqFeet * unitPrice),
+      lineTotal: fromMinorUnits(lineTotalMinor),
     };
   });
 
-  const subtotal = round2(cleanItems.reduce((sum, item) => sum + item.lineTotal, 0));
-  const discount = Math.min(subtotal, Math.max(0, round2(discountInput)));
-  const labourCharges = Math.max(0, round2(labourChargesInput));
-  const transportCharges = Math.max(0, round2(transportChargesInput));
-  const total = round2(Math.max(0, subtotal - discount + labourCharges + transportCharges));
-  const paidAmount = Math.max(0, round2(paidAmountInput));
-  const balanceDue = round2(Math.max(0, total - paidAmount));
+  const subtotal = fromMinorUnits(subtotalMinor);
+  const discountMinor = Math.min(subtotalMinor, Math.max(0, toMinorUnits(discountInput)));
+  const labourMinor = Math.max(0, toMinorUnits(labourChargesInput));
+  const transportMinor = Math.max(0, toMinorUnits(transportChargesInput));
+  const totalMinor = Math.max(0, subtotalMinor - discountMinor + labourMinor + transportMinor);
+  const paidMinor = Math.max(0, toMinorUnits(paidAmountInput));
+  const balanceMinor = Math.max(0, totalMinor - paidMinor);
+
+  const discount = fromMinorUnits(discountMinor);
+  const labourCharges = fromMinorUnits(labourMinor);
+  const transportCharges = fromMinorUnits(transportMinor);
+  const total = fromMinorUnits(totalMinor);
+  const paidAmount = fromMinorUnits(paidMinor);
+  const balanceDue = fromMinorUnits(balanceMinor);
 
   let paymentStatus: PaymentStatus = 'unpaid';
-  if (total === 0 || balanceDue <= 0.009) {
+  if (totalMinor === 0 || balanceMinor === 0) {
     paymentStatus = 'paid';
-  } else if (paidAmount > 0) {
+  } else if (paidMinor > 0) {
     paymentStatus = 'partial';
   }
 
@@ -179,40 +210,41 @@ export function calculateJobCostingTotals(
   otherJobCost: number,
   estimatedSellingPrice: number
 ) {
+  let totalMaterialMinor = 0;
   const cleanMaterials = materials.slice(0, BLUEPRINT_LIMITS.maxItems).map((m) => {
-    const qty = Math.max(0.01, round2(m.quantity));
-    const unitCost = Math.max(0, round2(m.unitCost));
+    const qty = Math.max(0.01, round2(Number.isFinite(Number(m.quantity)) ? Number(m.quantity) : 0));
+    const unitCostMinor = Math.max(0, toMinorUnits(Number.isFinite(Number(m.unitCost)) ? Number(m.unitCost) : 0));
+    const totalCostMinor = Math.round((toMinorUnits(qty) * unitCostMinor) / 100);
+    totalMaterialMinor += totalCostMinor;
     return {
       category: m.category,
       name: sanitizeText(m.name, 120) || 'Material',
       quantity: qty,
       unit: sanitizeText(m.unit, 20) || 'nos',
-      unitCost,
-      totalCost: round2(qty * unitCost),
+      unitCost: fromMinorUnits(unitCostMinor),
+      totalCost: fromMinorUnits(totalCostMinor),
     };
   });
 
-  const totalMaterialCost = round2(
-    cleanMaterials.reduce((sum, m) => sum + m.totalCost, 0)
-  );
-  const labour = Math.max(0, round2(labourCost));
-  const transport = Math.max(0, round2(transportCost));
-  const installation = Math.max(0, round2(installationCost));
-  const other = Math.max(0, round2(otherJobCost));
-  const totalJobCost = round2(totalMaterialCost + labour + transport + installation + other);
-  const selling = Math.max(0, round2(estimatedSellingPrice));
-  const estimatedProfit = round2(selling - totalJobCost);
+  const labourMinor = Math.max(0, toMinorUnits(labourCost));
+  const transportMinor = Math.max(0, toMinorUnits(transportCost));
+  const installationMinor = Math.max(0, toMinorUnits(installationCost));
+  const otherMinor = Math.max(0, toMinorUnits(otherJobCost));
+  const totalJobMinor =
+    totalMaterialMinor + labourMinor + transportMinor + installationMinor + otherMinor;
+  const sellingMinor = Math.max(0, toMinorUnits(estimatedSellingPrice));
+  const estimatedProfitMinor = sellingMinor - totalJobMinor;
 
   return {
     materials: cleanMaterials,
-    totalMaterialCost,
-    labourCost: labour,
-    transportCost: transport,
-    installationCost: installation,
-    otherJobCost: other,
-    totalJobCost,
-    estimatedSellingPrice: selling,
-    estimatedProfit,
+    totalMaterialCost: fromMinorUnits(totalMaterialMinor),
+    labourCost: fromMinorUnits(labourMinor),
+    transportCost: fromMinorUnits(transportMinor),
+    installationCost: fromMinorUnits(installationMinor),
+    otherJobCost: fromMinorUnits(otherMinor),
+    totalJobCost: fromMinorUnits(totalJobMinor),
+    estimatedSellingPrice: fromMinorUnits(sellingMinor),
+    estimatedProfit: fromMinorUnits(estimatedProfitMinor),
   };
 }
 
@@ -234,53 +266,57 @@ export function computeMonthlyPnL(
   const monthJobs = jobCostings.filter((j) => j.date.startsWith(month));
   const monthExpenses = expenses.filter((e) => e.date.startsWith(month));
 
-  const invoicedSales = round2(monthInvoices.reduce((s, inv) => s + inv.total, 0));
-  const totalDiscounts = round2(monthInvoices.reduce((s, inv) => s + inv.discount, 0));
-  const monthPendingReceivables = round2(
-    monthInvoices.reduce((s, inv) => s + inv.balanceDue, 0)
+  const invoicedSales = sumMoney(monthInvoices.map((inv) => inv.total));
+  const totalDiscounts = sumMoney(monthInvoices.map((inv) => inv.discount));
+  const monthPendingReceivables = sumMoney(monthInvoices.map((inv) => inv.balanceDue));
+  const totalOutstandingReceivables = sumMoney(activeInvoices.map((inv) => inv.balanceDue));
+
+  const cashCollected = sumMoney(monthPayments.map((p) => p.amount));
+  const advanceCollected = sumMoney(
+    monthPayments.filter((p) => p.isAdvance).map((p) => p.amount)
   );
-  const totalOutstandingReceivables = round2(
-    activeInvoices.reduce((s, inv) => s + inv.balanceDue, 0)
+  const balanceCollected = sumMoney(
+    monthPayments.filter((p) => !p.isAdvance).map((p) => p.amount)
   );
 
-  const cashCollected = round2(monthPayments.reduce((s, p) => s + p.amount, 0));
-  const advanceCollected = round2(
-    monthPayments.filter((p) => p.isAdvance).reduce((s, p) => s + p.amount, 0)
-  );
-  const balanceCollected = round2(
-    monthPayments.filter((p) => !p.isAdvance).reduce((s, p) => s + p.amount, 0)
-  );
+  const materialCosts = sumMoney(monthJobs.map((j) => j.totalMaterialCost));
+  const labourCosts = sumMoney(monthJobs.map((j) => j.labourCost));
+  const jobTransportCosts = sumMoney(monthJobs.map((j) => j.transportCost));
+  const installationCosts = sumMoney(monthJobs.map((j) => j.installationCost));
+  const otherJobCosts = sumMoney(monthJobs.map((j) => j.otherJobCost));
+  const totalDirectJobCosts = sumMoney([
+    materialCosts,
+    labourCosts,
+    jobTransportCosts,
+    installationCosts,
+    otherJobCosts,
+  ]);
 
-  const materialCosts = round2(monthJobs.reduce((s, j) => s + j.totalMaterialCost, 0));
-  const labourCosts = round2(monthJobs.reduce((s, j) => s + j.labourCost, 0));
-  const jobTransportCosts = round2(monthJobs.reduce((s, j) => s + j.transportCost, 0));
-  const installationCosts = round2(monthJobs.reduce((s, j) => s + j.installationCost, 0));
-  const otherJobCosts = round2(monthJobs.reduce((s, j) => s + j.otherJobCost, 0));
-  const totalDirectJobCosts = round2(
-    materialCosts + labourCosts + jobTransportCosts + installationCosts + otherJobCosts
-  );
-
-  const operatingExpensesByCategory = EXPENSE_CATEGORIES.reduce((acc, cat) => {
+  const operatingExpensesByCategoryMinor = EXPENSE_CATEGORIES.reduce((acc, cat) => {
     acc[cat] = 0;
     return acc;
   }, {} as Record<ExpenseCategory, number>);
 
   for (const exp of monthExpenses) {
-    operatingExpensesByCategory[exp.category] = round2(
-      (operatingExpensesByCategory[exp.category] || 0) + exp.amount
-    );
+    operatingExpensesByCategoryMinor[exp.category] =
+      (operatingExpensesByCategoryMinor[exp.category] || 0) + toMinorUnits(exp.amount);
   }
 
-  const totalOperatingExpenses = round2(
-    monthExpenses.reduce((s, e) => s + e.amount, 0)
-  );
+  const operatingExpensesByCategory = EXPENSE_CATEGORIES.reduce((acc, cat) => {
+    acc[cat] = fromMinorUnits(operatingExpensesByCategoryMinor[cat] || 0);
+    return acc;
+  }, {} as Record<ExpenseCategory, number>);
 
-  const grossProfit = round2(invoicedSales - totalDirectJobCosts);
-  const totalAllCosts = round2(totalDirectJobCosts + totalOperatingExpenses);
-  const netProfitAccrual = round2(invoicedSales - totalAllCosts);
+  const totalOperatingExpenses = sumMoney(monthExpenses.map((e) => e.amount));
+
+  const grossProfit = fromMinorUnits(toMinorUnits(invoicedSales) - toMinorUnits(totalDirectJobCosts));
+  const totalAllCosts = sumMoney([totalDirectJobCosts, totalOperatingExpenses]);
+  const netProfitAccrual = fromMinorUnits(
+    toMinorUnits(invoicedSales) - toMinorUnits(totalAllCosts)
+  );
   const netProfitMarginPct =
     invoicedSales > 0 ? round2((netProfitAccrual / invoicedSales) * 100) : 0;
-  const netCashFlow = round2(cashCollected - totalAllCosts);
+  const netCashFlow = fromMinorUnits(toMinorUnits(cashCollected) - toMinorUnits(totalAllCosts));
 
   return {
     month,

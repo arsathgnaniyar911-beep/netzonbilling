@@ -30,11 +30,11 @@ export function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
-      className="no-print fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071629]/60"
+      className="no-print fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#071629]/60"
     >
-      <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md p-6 shadow-xl">
+      <div className="bg-white border border-[#DCE4EF] rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-xl">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3 min-w-0">
             <div
               className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
                 tone === 'danger'
@@ -44,14 +44,14 @@ export function ConfirmDialog({
             >
               <AlertTriangle className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3
                 id="confirm-dialog-title"
-                className="text-base font-semibold text-[#0B1F3A]"
+                className="text-base font-semibold text-[#0B1F3A] break-words"
               >
                 {title}
               </h3>
-              <p className="mt-1.5 text-sm text-[#64748B] leading-relaxed">{message}</p>
+              <p className="mt-1.5 text-sm text-[#64748B] leading-relaxed break-words">{message}</p>
             </div>
           </div>
           <button

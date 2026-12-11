@@ -49,13 +49,13 @@ export function MonthlyPnL({
             Invoiced revenue vs. actual cash received, reconciled without double-counting.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-col min-[380px]:flex-row min-[380px]:items-center gap-2 shrink-0">
           <label className="text-xs font-medium text-[#64748B]">Select Month:</label>
           <input
             type="month"
             value={month}
             onChange={(e) => setMonth(e.target.value || currentMonthISO())}
-            className="px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
+            className="w-full min-[380px]:w-auto min-w-0 min-h-[42px] px-3 py-2 text-sm text-[#172338] bg-white border border-[#DCE4EF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#163A63]"
           />
         </div>
       </div>
@@ -113,85 +113,85 @@ export function MonthlyPnL({
 
       {/* Line-by-Line P&L Ledger */}
       <div className="bg-white border border-[#DCE4EF] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(11,31,58,0.05)]">
-        <div className="px-5 py-4 border-b border-[#DCE4EF]">
+        <div className="px-4 sm:px-5 py-4 border-b border-[#DCE4EF]">
           <h3 className="text-sm font-semibold text-[#0B1F3A]">
             Detailed Monthly Profit &amp; Loss Ledger
           </h3>
         </div>
-        <div className="divide-y divide-[#DCE4EF]/60 text-sm">
+        <div className="divide-y divide-[#DCE4EF]/60 text-xs sm:text-sm">
           {/* Revenue Section */}
-          <div className="px-5 py-3 bg-[#F4F7FB] font-semibold text-[#0B1F3A] flex justify-between">
-            <span>A. Sales Revenue (Invoiced in {formatMonthLabel(month)})</span>
-            <span className="font-mono-num">{formatCurrency(summary.invoicedSales, sym)}</span>
+          <div className="px-4 sm:px-5 py-3 bg-[#F4F7FB] font-semibold text-[#0B1F3A] flex items-center justify-between gap-3">
+            <span className="min-w-0">A. Sales Revenue (Invoiced in {formatMonthLabel(month)})</span>
+            <span className="font-mono-num shrink-0">{formatCurrency(summary.invoicedSales, sym)}</span>
           </div>
-          <div className="px-5 py-2.5 flex justify-between text-[#64748B] pl-8">
-            <span>Cash Received this month (Advances + Balance Payments)</span>
-            <span className="font-mono-num text-[#16805D] font-medium">
+          <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#64748B] pl-6 sm:pl-8">
+            <span className="min-w-0">Cash Received this month (Advances + Balance Payments)</span>
+            <span className="font-mono-num text-[#16805D] font-medium shrink-0">
               {formatCurrency(summary.cashCollected, sym)}
             </span>
           </div>
-          <div className="px-5 py-2.5 flex justify-between text-[#64748B] pl-8">
-            <span>Pending Balance from this month&apos;s invoices</span>
-            <span className="font-mono-num text-[#D99722] font-medium">
+          <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#64748B] pl-6 sm:pl-8">
+            <span className="min-w-0">Pending Balance from this month&apos;s invoices</span>
+            <span className="font-mono-num text-[#D99722] font-medium shrink-0">
               {formatCurrency(summary.monthPendingReceivables, sym)}
             </span>
           </div>
 
           {/* Direct Job Costs */}
-          <div className="px-5 py-3 bg-[#F4F7FB] font-semibold text-[#0B1F3A] flex justify-between">
-            <span>B. Direct Job Costs (From Material Cost Calculator)</span>
-            <span className="font-mono-num">
+          <div className="px-4 sm:px-5 py-3 bg-[#F4F7FB] font-semibold text-[#0B1F3A] flex items-center justify-between gap-3">
+            <span className="min-w-0">B. Direct Job Costs (From Material Cost Calculator)</span>
+            <span className="font-mono-num shrink-0">
               - {formatCurrency(summary.totalDirectJobCosts, sym)}
             </span>
           </div>
-          <div className="px-5 py-2.5 flex justify-between text-[#172338] pl-8">
-            <span>Materials (Mesh, Aluminium Frames, Accessories, Blinds)</span>
-            <span className="font-mono-num">{formatCurrency(summary.materialCosts, sym)}</span>
+          <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#172338] pl-6 sm:pl-8">
+            <span className="min-w-0">Materials (Mesh, Aluminium Frames, Accessories, Blinds)</span>
+            <span className="font-mono-num shrink-0">{formatCurrency(summary.materialCosts, sym)}</span>
           </div>
-          <div className="px-5 py-2.5 flex justify-between text-[#172338] pl-8">
-            <span>Job Labour Costs</span>
-            <span className="font-mono-num">{formatCurrency(summary.labourCosts, sym)}</span>
+          <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#172338] pl-6 sm:pl-8">
+            <span className="min-w-0">Job Labour Costs</span>
+            <span className="font-mono-num shrink-0">{formatCurrency(summary.labourCosts, sym)}</span>
           </div>
-          <div className="px-5 py-2.5 flex justify-between text-[#172338] pl-8">
-            <span>Job Transport Costs</span>
-            <span className="font-mono-num">
+          <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#172338] pl-6 sm:pl-8">
+            <span className="min-w-0">Job Transport Costs</span>
+            <span className="font-mono-num shrink-0">
               {formatCurrency(summary.jobTransportCosts, sym)}
             </span>
           </div>
-          <div className="px-5 py-2.5 flex justify-between text-[#172338] pl-8">
-            <span>Site Installation &amp; Other Job Costs</span>
-            <span className="font-mono-num">
+          <div className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#172338] pl-6 sm:pl-8">
+            <span className="min-w-0">Site Installation &amp; Other Job Costs</span>
+            <span className="font-mono-num shrink-0">
               {formatCurrency(summary.installationCosts + summary.otherJobCosts, sym)}
             </span>
           </div>
 
           {/* Gross Profit */}
-          <div className="px-5 py-3 font-semibold text-[#0B1F3A] flex justify-between bg-[#E8EFF8]">
-            <span>C. Gross Profit (A - B)</span>
-            <span className="font-mono-num">{formatCurrency(summary.grossProfit, sym)}</span>
+          <div className="px-4 sm:px-5 py-3 font-semibold text-[#0B1F3A] flex items-center justify-between gap-3 bg-[#E8EFF8]">
+            <span className="min-w-0">C. Gross Profit (A - B)</span>
+            <span className="font-mono-num shrink-0">{formatCurrency(summary.grossProfit, sym)}</span>
           </div>
 
           {/* Operating Expenses */}
-          <div className="px-5 py-3 bg-[#F4F7FB] font-semibold text-[#0B1F3A] flex justify-between">
-            <span>D. Operating Expenses (Shop &amp; Business Overheads)</span>
-            <span className="font-mono-num">
+          <div className="px-4 sm:px-5 py-3 bg-[#F4F7FB] font-semibold text-[#0B1F3A] flex items-center justify-between gap-3">
+            <span className="min-w-0">D. Operating Expenses (Shop &amp; Business Overheads)</span>
+            <span className="font-mono-num shrink-0">
               - {formatCurrency(summary.totalOperatingExpenses, sym)}
             </span>
           </div>
           {EXPENSE_CATEGORIES.map((cat) => (
-            <div key={cat} className="px-5 py-2.5 flex justify-between text-[#172338] pl-8">
-              <span>{cat}</span>
-              <span className="font-mono-num">
+            <div key={cat} className="px-4 sm:px-5 py-2.5 flex items-center justify-between gap-3 text-[#172338] pl-6 sm:pl-8">
+              <span className="min-w-0">{cat}</span>
+              <span className="font-mono-num shrink-0">
                 {formatCurrency(summary.operatingExpensesByCategory[cat] || 0, sym)}
               </span>
             </div>
           ))}
 
           {/* Final Net Profit */}
-          <div className="px-5 py-4 bg-[#0B1F3A] text-white font-semibold flex justify-between text-base">
-            <span>E. Net Profit (C - D)</span>
+          <div className="px-4 sm:px-5 py-4 bg-[#0B1F3A] text-white font-semibold flex items-center justify-between gap-3 text-sm sm:text-base">
+            <span className="min-w-0">E. Net Profit (C - D)</span>
             <span
-              className={`font-mono-num ${
+              className={`font-mono-num shrink-0 ${
                 summary.netProfitAccrual >= 0 ? 'text-white' : 'text-[#FCA5A5]'
               }`}
             >

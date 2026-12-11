@@ -25,6 +25,7 @@
     color: #172338;
     background-color: #F4F7FB;
     line-height: 1.5;
+    overflow-x: clip;
   }
 
   h1, h2, h3, h4, h5, h6 {
@@ -48,8 +49,8 @@
 /* Print Styles for Normal Invoices */
 @media print {
   @page {
-    size: A4;
-    margin: 12mm;
+    size: A4 portrait;
+    margin: 8mm;
   }
 
   * {
@@ -81,8 +82,58 @@
     border: none !important;
     background: #FFFFFF !important;
   }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
 
 .print-only {
   display: none;
 }
+
+/* Intro Splash Screen Animations */
+@keyframes nzSplashLogoIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nzSplashTextIn {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.nz-splash-logo {
+  animation: nzSplashLogoIn 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.nz-splash-text {
+  animation: nzSplashTextIn 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nz-splash-logo,
+  .nz-splash-text {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .nz-splash-container {
+    transition-duration: 120ms !important;
+  }
+}
+
