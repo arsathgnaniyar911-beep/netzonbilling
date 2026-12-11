@@ -38,6 +38,7 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'favicon.ico',
+          'favicon-16x16.png',
           'favicon-32x32.png',
           'apple-touch-icon.png',
           'icon.svg',
@@ -60,19 +61,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/pwa-192x192.png?v=3',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/pwa-512x512.png?v=3',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/pwa-maskable-512x512.png?v=3',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
@@ -84,6 +85,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          ignoreURLParametersMatching: [/^v$/],
           navigateFallback: 'index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/__\//],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,ttf}'],
