@@ -9,10 +9,10 @@ workflows:
 
     scripts:
       - name: Get Flutter dependencies
-        script: flutter pub get
+        script: cd flutter_app && flutter pub get
 
       - name: Build Android APK
-        script: flutter build apk --release
+        script: cd flutter_app && flutter build apk --release
 
     artifacts:
-      - build/app/outputs/flutter-apk/*.apk
+      - flutter_app/build/app/outputs/flutter-apk/*.apk
