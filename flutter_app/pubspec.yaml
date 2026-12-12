@@ -1,0 +1,50 @@
+name: netzone_business_manager
+description: Netzone Business Manager - Standalone Native Android Billing & Invoice Management App
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  google_sign_in: ^6.2.1
+  connectivity_plus: ^6.1.0
+  pdf: ^3.11.1
+  printing: ^5.13.4
+  qr_flutter: ^4.1.0
+  image_picker: ^1.1.2
+  file_picker: ^8.1.4
+  image: ^4.3.0
+  intl: ^0.19.0
+  path_provider: ^2.1.4
+  share_plus: ^10.1.2
+  flutter_svg: ^2.0.10+1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/netzone_logo.png
+    - assets/images/netzone_logo_white.png
+    - assets/images/attached_signature.jpeg
+    - assets/fonts/Poppins-Regular.ttf
+    - assets/fonts/Poppins-SemiBold.ttf
+    - assets/fonts/Poppins-Bold.ttf
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700

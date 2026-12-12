@@ -1,0 +1,6 @@
+# Copy this file to android/key.properties and fill in your local keystore details.
+# NEVER commit android/key.properties or your .jks keystore to git!
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=netzone-release
+storeFile=../netzone-release-key.jks
